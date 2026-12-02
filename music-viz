@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Starts the music panel: local relay (if not already running) + kitty with now-playing and cava.
+share=/usr/share/music-viz
+relay=""
+if ! curl -fs --max-time 0.5 http://127.0.0.1:8974/alive >/dev/null; then
+  python3 -I "$share/spotify-nav-server.py" & relay=$!
+fi
+trap '[[ -n $relay ]] && kill "$relay" 2>/dev/null' EXIT
+kitty --class pinned-music --title music-viz \
+  -o font_family="FiraCode Nerd Font" -o font_size=12 -o background=#202020 -o background_opacity=0.6 \
+  -o "mouse_map=left press ungrabbed mouse_handle_click link" \
+  -o "mouse_map=left click ungrabbed no_op" \
+  -o "mouse_map=left doublepress ungrabbed mouse_handle_click link" \
+  -o "mouse_map=left triplepress ungrabbed mouse_handle_click link" \
+  -o window_border_width=0 -o draw_minimal_borders=yes -o active_border_color=none \
+  -o inactive_border_color=#202020 -o window_padding_width=6 -o confirm_os_window_close=0 \
+  --session "$share/session.conf"

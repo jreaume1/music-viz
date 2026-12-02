@@ -1,0 +1,101 @@
+// ==UserScript==
+// @name         music-viz: page volume
+// @namespace    music-viz.local
+// @version      1.2
+// @description  Lets the pinned music panel show and change the volume of the YouTube and SoundCloud players. Idle until something plays; only talks to this computer.
+// @match        https://www.youtube.com/*
+// @match        https://music.youtube.com/*
+// @match        https://soundcloud.com/*
+// @grant        GM_xmlhttpRequest
+// @grant        unsafeWindow
+// @connect      127.0.0.1
+// @run-at       document-start
+// ==/UserScript==
+(function () {
+  'use strict';
+  const W = unsafeWindow, here = location.hostname, $ = (s) => document.querySelector(s);
+  if (!here) return;
+  const media = [];                                  // players seen in this page, latest started last
+  let started = false;
+  function saw(el) {
+    const i = media.indexOf(el);
+    if (i >= 0) media.splice(i, 1);
+    media.push(el);
+    if (media.length > 8) media.shift();
+    if (!started) { started = true; poll(); }
+  }
+  const isMedia = (el) => !!el && typeof el.play === 'function' && typeof el.volume === 'number';
+  for (const ev of ['play', 'playing']) addEventListener(ev, (e) => { if (isMedia(e.target)) saw(e.target); }, true);
+  addEventListener('timeupdate', (e) => { if (isMedia(e.target) && !media.includes(e.target)) saw(e.target); }, true);
+  // players that are never put into the page (new Audio()) only show up when they are started
+  const proto = W.HTMLMediaElement.prototype, play = proto.play;
+  const hook = function () { try { saw(this); } catch (e) {} return play.apply(this, arguments); };
+  proto.play = typeof exportFunction === 'function' ? exportFunction(hook, W) : hook;
+
+  const on = (el) => !el.paused && !el.ended;
+  function active() {
+    const now = media.filter(on).reverse();
+    return now.find((el) => !el.muted && el.volume) || now[0] || media[media.length - 1];
+  }
+  const scPlaying = () => { const b = $('.playControls__play'); return !!b && /(^|\s)(playing|sc-button-pause)(\s|$)/.test(b.className); };
+  // sites whose own volume control is not simply the player element's volume
+  const sites = [
+    [/(^|\.)youtube(-nocookie)?\.com$/, () => {
+      const all = [...document.querySelectorAll('#movie_player, #shorts-player')].map((e) => e.wrappedJSObject || e).filter((p) => p.getVolume);
+      const p = all.find((x) => x.getPlayerState && x.getPlayerState() === 1) || all[0];
+      return p && { get: () => [p.getVolume(), p.isMuted()], set: (v) => { p.setVolume(v); if (v && p.isMuted()) p.unMute(); } };
+    }],
+    [/(^|\.)soundcloud\.com$/, () => {
+      const w = $('.volume__sliderWrapper'), bg = $('.volume__sliderBackground'), box = $('.volume');
+      return w && bg && box && {
+        get: () => [w.getAttribute('aria-valuenow') * 100, box.classList.contains('muted')],
+        set: (v) => {                                // a drag on the slider (whole pixels: exact to 1%)
+          box.classList.add('expanded', 'hover');
+          const r = bg.getBoundingClientRect(), at = { bubbles: true, cancelable: true, button: 0,
+            clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.bottom - r.height * v / 100 + 4) };
+          w.dispatchEvent(new MouseEvent('mousedown', { ...at, buttons: 1 }));
+          document.dispatchEvent(new MouseEvent('mousemove', { ...at, buttons: 1 }));
+          document.dispatchEvent(new MouseEvent('mouseup', { ...at, buttons: 0 }));
+          box.classList.remove('expanded', 'hover');
+        } };
+    }],
+  ];
+  function control() {
+    for (const [host, find] of sites) if (host.test(here)) { const c = find(); if (c) return c; }
+    const el = active();
+    return el && { get: () => [el.volume * 100, el.muted], set: (v) => { el.volume = v / 100; if (v) el.muted = false; } };
+  }
+
+  const id = Math.random().toString(36).slice(2, 12);
+  let top = '';                                      // embedded player: the site it is embedded in
+  if (window !== window.top) try { top = new URL(document.referrer).hostname; } catch (e) {}
+  function poll() {
+    let c, v, muted, playing;
+    try { c = control(); if (c) { [v, muted] = c.get(); playing = media.some(on) || scPlaying(); } } catch (e) { c = null; }
+    if (!c || !isFinite(v)) return void setTimeout(poll, 1000);
+    v = Math.max(0, Math.min(100, Math.round(v)));
+    GM_xmlhttpRequest({
+      method: 'GET', timeout: 2000,
+      url: `http://127.0.0.1:8974/page?id=${id}&host=${here}&top=${top}&vol=${v}&muted=${muted ? 1 : 0}&playing=${playing ? 1 : 0}&w=0`,
+      onload: () => { if (!listening) { listening = true; listen(); } setTimeout(poll, playing ? 400 : 1000); },
+      onerror: () => setTimeout(poll, 5000),
+      ontimeout: () => setTimeout(poll, 5000),
+    });
+  }
+  // the relay answers as soon as the panel changes the volume, so scrolling there moves the slider here smoothly
+  let listening = false;
+  function listen() {
+    GM_xmlhttpRequest({
+      method: 'GET', timeout: 10000, url: `http://127.0.0.1:8974/want?id=${id}`,
+      onload: (r) => {
+        const m = /^vol:(\d{1,3})$/.exec((r.responseText || '').trim());
+        if (m) try { const c = control(); if (c) c.set(Math.min(100, +m[1])); } catch (e) {}
+        if (m) listen(); else setTimeout(listen, 300);
+      },
+      onerror: () => setTimeout(listen, 3000),
+      ontimeout: () => setTimeout(listen, 1000),
+    });
+  }
+  // SoundCloud's player may already be running by the time this script is
+  if (/(^|\.)soundcloud\.com$/.test(here)) setInterval(() => { if (!started && scPlaying()) { started = true; poll(); } }, 1000);
+})();

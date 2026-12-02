@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Tiny localhost relay between the music panel and in-app helpers.
+  Spotify  (Spicetify extension musicviz-nav.js):  /push?path=/artist/ID   -> /pop
+  SoundCloud (userscript soundcloud-nav.user.js):  /push?ch=sc&cmd=track   -> /pop?ch=sc
+  /alive?ch=sc  -> "1" if the SoundCloud userscript polled in the last 3 s
+  /ad?ch=sc     -> "1" while the userscript reports an ad is playing
+  Volume of web pages (userscript page-volume.user.js, any site):
+  /page?id=&host=&top=&vol=&muted=&playing=  a page reports in; the reply is "vol:NN" if it should change
+  /want?id=     -> like the reply of /page, but waits for a change (pages pass w=0 to /page then)
+  /vol?host=    -> "<percent> <muted>" of the page on that host: the playing one, else the last to play
+  /setvol?host=&pct=  asks that page to change its volume. Needs an X-Music-Viz header: other
+                websites can't send one here, so only the panel can change the volume
+  /soundcloud-nav.user.js, /page-volume.user.js  -> the userscripts (Violentmonkey installs them)"""
+import os, re, threading, time, http.server, urllib.parse
+HERE = os.path.dirname(os.path.abspath(__file__))
+OK = {"": re.compile(r'^/(track|album|artist)/[A-Za-z0-9]{10,40}$'),
+      "sc": re.compile(r'^(track|artist|go:/[A-Za-z0-9_./-]{1,200})$')}
+ID, HOST, PCT = re.compile(r'[a-z0-9]{1,20}'), re.compile(r'[A-Za-z0-9.-]{1,100}'), re.compile(r'100|[0-9]{1,2}')
+pending, seen, ad_seen = {}, {}, {}
+pages, lock = {}, threading.Condition()        # page id -> what its volume userscript last said
+
+def report(q):
+    """A page reports its volume; returns the change it should make, if any."""
+    one = lambda k: q.get(k, [""])[0]
+    pid, host, vol, now = one("id"), one("host"), one("vol"), time.time()
+    if not (ID.fullmatch(pid) and HOST.fullmatch(host) and PCT.fullmatch(vol)): return ""
+    with lock:
+        for k in [k for k, p in pages.items() if now - p["seen"] > 60]: del pages[k]
+        p = pages.setdefault(pid, {"playing": False, "when": 0, "want": "", "hold": 0})
+        if one("playing") == "1" or p["playing"]:          # when: start of playing, or when it stopped
+            if one("playing") != "1" or not p["playing"]: p["when"] = now
+        p.update(host=host, top=one("top"), seen=now, playing=one("playing") == "1")
+        if now > p["hold"]: p.update(vol=int(vol), muted=int(one("muted") == "1"))
+        return "" if one("w") == "0" else take(p)
+
+def take(p):
+    want, p["want"] = p["want"], ""
+    return want
+
+def wait_want(pid):
+    """Holds the request of the page that volume changes go to, so it gets them right away."""
+    end = time.time() + 4
+    with lock:
+        while True:
+            p = pages.get(pid)
+            if not p or find(p["host"]) is not p: return ""
+            if p["want"] or time.time() >= end: return take(p)
+            lock.wait(min(1, max(0.01, end - time.time())))
+
+def find(host):
+    """The page reporting from that host (no host: from anywhere, if playing). Of several: the one
+    playing (audibly, then the latest to start), else the last one that was."""
+    fresh = [p for p in pages.values() if time.time() - p["seen"] < 3.5]
+    hits = [p for p in fresh if host in (p["host"], p["top"])] if host else [p for p in fresh if p["playing"]]
+    return max(hits, key=lambda p: (p["playing"], p["playing"] and p["vol"] > 0 and not p["muted"], p["when"]), default=None)
+
+def getvol(host):
+    with lock:
+        p = find(host)
+        return f'{p["vol"]} {p["muted"]}' if p else ""
+
+def setvol(host, pct):
+    with lock:
+        p = find(host) if PCT.fullmatch(pct) else None
+        # reported as done right away; what the page says counts again once it had time to apply it
+        if p: p.update(want=f"vol:{int(pct)}", vol=int(pct), muted=0, hold=time.time() + 1.5); lock.notify_all()
+        return "ok" if p else ""
+
+class H(http.server.BaseHTTPRequestHandler):
+    def reply(self, body, ctype="text/plain"):
+        self.send_response(200)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Type", ctype)
+        self.end_headers(); self.wfile.write(body.encode())
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query)
+        ch, host = q.get("ch", [""])[0], q.get("host", [""])[0]
+        if ch not in OK: return self.reply("")
+        if u.path == "/push":
+            v = q.get("path", q.get("cmd", [""]))[0]
+            if OK[ch].match(v): pending[ch] = v; return self.reply("ok")
+            return self.reply("")
+        if u.path == "/pop":
+            seen[ch] = time.time()
+            if q.get("ad", ["0"])[0] == "1": ad_seen[ch] = time.time()
+            return self.reply(pending.pop(ch, ""))
+        if u.path == "/ad":      # "1" while the userscript sees an ad playing
+            return self.reply("1" if time.time() - ad_seen.get(ch, 0) < 2.5 else "0")
+        if u.path == "/alive":
+            return self.reply("1" if time.time() - seen.get(ch, 0) < 3 else "0")
+        if u.path == "/page": return self.reply(report(q))
+        if u.path == "/want":
+            try: return self.reply(wait_want(q.get("id", [""])[0]))
+            except OSError: return            # the page went away meanwhile
+        if u.path == "/vol": return self.reply(getvol(host))
+        if u.path == "/setvol":
+            return self.reply(setvol(host, q.get("pct", [""])[0]) if self.headers.get("X-Music-Viz") else "")
+        if u.path in ("/soundcloud-nav.user.js", "/page-volume.user.js"):
+            return self.reply(open(os.path.join(HERE, u.path[1:])).read(),
+                              "text/javascript")
+        self.reply("")
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(("127.0.0.1", 8974), H).serve_forever()

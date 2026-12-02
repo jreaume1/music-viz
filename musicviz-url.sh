@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Handles links from the now-playing panel (dispatched by kitty open-actions):
+exec 2>>"${XDG_CACHE_HOME:-$HOME/.cache}/music-viz/click.log"; echo "$(date +%T) $0 $*" >&2
+#   musicviz://focus/<player>?hint=<text>   jump to the player (browsers: the playing tab)
+#   musicviz://open/<player>?url=<https>    open a page in the SAME browser that's playing
+#   musicviz://ctl/<player>?cmd=previous|play-pause|next
+#   musicviz://seek/<player>?pos=<seconds>
+#   musicviz://vol/<player>?pct=<0-100>&site=<sc|yt|>
+#   musicviz://launch/spotify|soundcloud|youtube|elisa|firefox
+#   musicviz://reveal/<player>?path=<file or dir/>
+#   musicviz://scnav/<player>?cmd=track|artist&url=<fallback>&hint=<title>
+url=$1; D=$(dirname "$(readlink -f "$0")")
+action=$(sed -nE 's#^musicviz://([a-z]+)/.*#\1#p' <<<"$url")
+player=$(sed -nE 's#^musicviz://[a-z]+/([A-Za-z0-9._-]+).*#\1#p' <<<"$url")
+param() { sed -nE "s#.*[?&]$1=([^&]*).*#\\1#p" <<<"$url" |
+  python3 -Ic 'import sys,urllib.parse;print(urllib.parse.unquote(sys.stdin.read().strip()))'; }
+case $player in
+  spotify*)  cls=spotify ;;
+  chromium*) cls='chrom' ;;
+  firefox*)  cls=firefox ;;
+  brave*)    cls=brave ;;
+  vlc*)      cls=vlc ;;
+  elisa*)    cls=elisa ;;
+  *)         cls=${player%%.*} ;;
+esac
+
+case $action in
+  ctl)    # transport buttons
+    cmd=$(param cmd)
+    case $cmd in previous|next|play-pause) playerctl -p "$player" "$cmd" ;; esac ;;
+  seek)   # progress bar click: jump to <pos> seconds
+    pos=$(param pos)
+    if [[ $pos =~ ^[0-9]+$ ]]; then
+      playerctl -p "$player" position "$pos"
+      # tell the panel (it estimates SoundCloud progress itself)
+      echo "$pos" > "${XDG_CACHE_HOME:-$HOME/.cache}/music-viz/seek-$player"
+    fi ;;
+  vol)    # volume slider click
+    "$D/volume.sh" set "$player" "$(param pct)" "$(param site)" ;;
+  focus)
+    # 1) ask the player itself to raise: browsers switch to the exact tab that's playing
+    busctl --user call "org.mpris.MediaPlayer2.$player" /org/mpris/MediaPlayer2 \
+      org.mpris.MediaPlayer2 Raise >/dev/null 2>&1 && sleep 0.3
+    # 2) Wayland won't let the app steal focus itself, so have KWin raise its window
+    [[ -n $cls ]] && exec "$D/focus-app.sh" "$cls" "$(param hint)" ;;
+  scnav)  # SoundCloud: navigate the PLAYING tab in-app (userscript), music keeps going
+    cmd=$(param cmd); fallback=$(param url)
+    if [[ $(curl -fs --max-time 1 "http://127.0.0.1:8974/alive?ch=sc") == 1 ]] &&
+       [[ $(curl -fs --max-time 1 "http://127.0.0.1:8974/push?ch=sc&cmd=$cmd") == ok ]]; then
+      busctl --user call "org.mpris.MediaPlayer2.$player" /org/mpris/MediaPlayer2 \
+        org.mpris.MediaPlayer2 Raise >/dev/null 2>&1; sleep 0.3
+      exec "$D/focus-app.sh" "$cls" "$(param hint)"
+    fi
+    # userscript not installed / tab not found: old behaviour (new tab)
+    [[ -n $fallback ]] && exec "$0" "musicviz://open/$player?url=$(python3 -Ic 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$fallback")"
+    exec "$0" "musicviz://focus/$player?hint=$(param hint)" ;;
+  launch) # idle-screen buttons: start (or bring forward) a music source
+    case $player in
+      spotify)
+        if pgrep -f 'com.spotify.Client|/spotify( |$)' >/dev/null && busctl --user list | grep -q org.mpris.MediaPlayer2.spotify; then
+          exec "$D/focus-app.sh" spotify
+        fi
+        if command -v spotify >/dev/null; then setsid -f spotify >/dev/null 2>&1; else setsid -f flatpak run com.spotify.Client >/dev/null 2>&1; fi ;;
+      soundcloud)   # open the last played track's page; the panel shows its details
+        mvc=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz; touch "$mvc/sc-load"
+        sc=$(sed -n 4p "$mvc/sc-last" 2>/dev/null); [[ $sc == https://soundcloud.com/* ]] || sc=https://soundcloud.com/discover
+        setsid -f firefox --new-tab "$sc" >/dev/null 2>&1; sleep 0.8; exec "$D/focus-app.sh" firefox ;;
+      elisa)      pgrep -x elisa >/dev/null || { setsid -f elisa >/dev/null 2>&1; sleep 0.8; }
+                  exec "$D/focus-app.sh" elisa ;;
+      firefox)    pgrep -x firefox >/dev/null || { setsid -f firefox >/dev/null 2>&1; sleep 0.8; }
+                  exec "$D/focus-app.sh" firefox ;;
+      youtube)    setsid -f firefox --new-tab https://www.youtube.com/ >/dev/null 2>&1; sleep 0.8; exec "$D/focus-app.sh" firefox ;;
+    esac ;;
+  reveal) # local file -> show it in Dolphin; folder (trailing /) -> open it
+    path=$(param path)
+    if [[ $path == */ && -d $path ]]; then setsid -f dolphin --new-window "$path" >/dev/null 2>&1
+    elif [[ -e $path ]]; then setsid -f dolphin --new-window --select "$path" >/dev/null 2>&1; fi
+    sleep 0.8; exec "$D/focus-app.sh" dolphin ;;
+  open)
+    target=$(param url)
+    [[ $target =~ ^https://[A-Za-z0-9.-]+/ ]] || exit 1
+    case $player in
+      firefox*)  setsid -f firefox --new-tab "$target" >/dev/null 2>&1 ;;
+      chromium*) setsid -f "$(command -v chromium || echo chromium-browser)" "$target" >/dev/null 2>&1 ;;
+      *)         setsid -f xdg-open "$target" >/dev/null 2>&1 ;;
+    esac
+    sleep 0.6; [[ -n $cls ]] && exec "$D/focus-app.sh" "$cls" ;;
+esac
