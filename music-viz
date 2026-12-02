@@ -3,6 +3,7 @@
 #   music-viz                  start the panel
 #   music-viz --pin <corner>   KDE Plasma: pin it to top-left, top-right, bottom-left or bottom-right
 #   music-viz --unpin          remove that window rule
+#   music-viz --pop            KDE Plasma: pop the running panel out, or put it back
 share=/usr/share/music-viz
 conf=${XDG_CONFIG_HOME:-$HOME/.config}/music-viz/config
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz
@@ -37,7 +38,8 @@ case ${1-} in
   "") ;;
   --pin)   exec python3 -I "$share/pin.py" pin "${2-}" "${c[width]}" "${c[height]}" ;;
   --unpin) exec python3 -I "$share/pin.py" unpin ;;
-  *) sed -n '2,5s/^# *//p' "$0"; [[ $1 == -h || $1 == --help ]]; exit ;;
+  --pop)   exec python3 -I "$share/pin.py" toggle ;;
+  *) sed -n '2,6s/^# *//p' "$0"; [[ $1 == -h || $1 == --help ]]; exit ;;
 esac
 
 rgb() { printf '%d;%d;%d' "0x${1:1:2}" "0x${1:3:2}" "0x${1:5:2}"; }   # #rrggbb -> r;g;b
@@ -51,11 +53,14 @@ read -ra bars <<< "${c[bar_colors]}"; edit=()
 for i in "${!bars[@]}"; do edit+=(-e "s/^gradient_color_$((i + 1)) = .*/gradient_color_$((i + 1)) = '${bars[i]}'/"); done
 sed "${edit[@]}" "$share/cava.conf" > "$MUSICVIZ_CAVA"
 
+# KDE Plasma: the panel gets its pop-out button, and always starts and ends put back
+export MUSICVIZ_POP=""
+if [[ ${XDG_CURRENT_DESKTOP-} == *KDE* ]] && command -v busctl >/dev/null; then MUSICVIZ_POP=1; python3 -I "$share/pin.py" home; fi
 relay=""
 if ! curl -fs --max-time 0.5 http://127.0.0.1:8974/alive >/dev/null; then
   python3 -I "$share/spotify-nav-server.py" & relay=$!
 fi
-trap '[[ -n $relay ]] && kill "$relay" 2>/dev/null' EXIT
+trap '[[ -n $relay ]] && kill "$relay" 2>/dev/null; [[ -n $MUSICVIZ_POP ]] && python3 -I "$share/pin.py" home' EXIT
 kitty --class pinned-music --title "Needle Drop" \
   -o font_family="${c[font]}" -o font_size="${c[font_size]}" \
   -o background="${c[background]}" -o background_opacity="${c[opacity]}" \

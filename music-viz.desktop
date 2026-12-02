@@ -5,3 +5,8 @@ Comment=Now-playing panel with a spinning record and cava
 Exec=music-viz
 Icon=multimedia-player
 Categories=AudioVideo;Audio;
+Actions=Pop;
+
+[Desktop Action Pop]
+Name=Pop out / put back
+Exec=music-viz --pop

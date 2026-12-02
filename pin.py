@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""Adds or removes the KWin window rule that pins the panel (KDE Plasma only).
+"""Pins the panel with a KWin window rule, and pops it out (KDE Plasma only).
   pin.py pin <corner> <width> <height>  |  pin.py unpin
+  pin.py toggle   pops the panel out, or puts it back:
+                    pinned: the rule lets go of it, to move it around above everything; then it's pinned again
+                    not pinned: an ordinary window, which is only kept above the others (no rule needed)
+  pin.py home     puts it back if it's popped out (whenever the panel starts or ends)
 Written for Plasma 6.8 with one screen at 100% scale. Unknown: older Plasma versions, scaled
 displays and multiple monitors (see Compatibility in the README)."""
-import json, os, re, shutil, subprocess, sys
+import json, os, re, shutil, subprocess, sys, tempfile, time
 CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
 NAME = "music-viz"                                  # our group in kwinrulesrc
+WINDOW = "pinned-music"                           # its window class
+POPPED = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "music-viz-panel", "popped")     # for the panel's icon
 FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "kwinrulesrc")
 
 def die(msg): sys.exit("music-viz: " + msg)
@@ -28,9 +34,9 @@ def load():
             else: out[-1][1].append(line)
     return out
 
-def save(groups):
+def save(groups, backup=True):
     text = "\n".join("\n".join(([h] if h else []) + [x for x in lines]) for h, lines in groups if h or lines).strip() + "\n"
-    if os.path.exists(FILE): shutil.copy2(FILE, FILE + ".bak-music-viz")
+    if backup and os.path.exists(FILE): shutil.copy2(FILE, FILE + ".bak-music-viz")
     tmp = FILE + ".music-viz.tmp"
     with open(tmp, "w", encoding="utf-8") as f: f.write(text)
     os.replace(tmp, FILE)
@@ -48,16 +54,65 @@ def listed(groups, add):
     if "rules" in new: new["count"] = str(len(names(new["rules"])) + add)
     g[1][:] = [f"{k}={v}" for k, v in new.items()] + [""]
 
+def call(*args):
+    """Calls KWin; returns its answer, or None."""
+    try: r = subprocess.run(["busctl", "--user", "--timeout=5", "call", "org.kde.KWin", *args], capture_output=True, text=True, timeout=8)
+    except (OSError, subprocess.TimeoutExpired): return None
+    return None if r.returncode else r.stdout.strip()
+
 def reload():
-    qd = shutil.which("qdbus6") or shutil.which("qdbus-qt6")
-    if not qd or subprocess.run([qd, "org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure"], capture_output=True).returncode:
-        print("music-viz: log out and back in to apply it (couldn't reach KWin)")
+    if call("/KWin", "org.kde.KWin", "reconfigure") is None: print("music-viz: log out and back in to apply it (couldn't reach KWin)")
+
+def script(body):
+    """Runs a script in KWin, with w being the panel's window."""
+    name = f"music-viz-{os.getpid()}"
+    with tempfile.NamedTemporaryFile("w", suffix=".js") as f:
+        f.write(f'for (const w of workspace.windowList()) if (w.resourceClass == "{WINDOW}") {{ {body} }}\n'); f.flush()
+        n = call("/Scripting", "org.kde.kwin.Scripting", "loadScript", "ss", f.name, name)       # "i <number>"
+        if not n: return
+        call(f"/Scripting/Script{n.split()[-1]}", "org.kde.kwin.Script", "run"); time.sleep(0.5)
+        call("/Scripting", "org.kde.kwin.Scripting", "unloadScript", "s", name)
+
+def mark(popped):
+    try:
+        if popped: os.makedirs(os.path.dirname(POPPED), 0o700, exist_ok=True); open(POPPED, "w").close()
+        else: os.unlink(POPPED)
+    except OSError: pass
+
+# what popping out changes in the rule (1: leave alone, 2: force); the position and size stay in it
+HELD = {"positionrule": "2", "sizerule": "2", "decorationpolicyrule": "2", "below": "true", "above": "false"}
+FREE = {"positionrule": "1", "sizerule": "1", "decorationpolicyrule": "1", "below": "false", "above": "true", "layer": "popup", "layerrule": "2"}
+CENTER = """const s = workspace.clientArea(KWin.PlacementArea, w), g = w.frameGeometry;
+  w.frameGeometry = {x: s.x + Math.round((s.width - g.width) / 2), y: s.y + Math.round((s.height - g.height) / 2), width: g.width, height: g.height};
+  w.noBorder = false; workspace.raiseWindow(w);"""
+
+NORMAL = "w.keepAbove = w.keepBelow = w.skipTaskbar = w.skipPager = w.skipSwitcher = w.onAllDesktops = w.noBorder = false;"
+
+def out(g): return "layer=popup" in g[1]            # only set by FREE, so a rule edited by hand is left alone
+
+def change(groups, g, keys):
+    d = dict(l.split("=", 1) for l in g[1] if "=" in l)
+    for k in ("layer", "layerrule"): d.pop(k, None)
+    d.update(keys); g[1][:] = [f"{k}={v}" for k, v in d.items()]
+    save(groups, backup=False); reload()
+
+def toggle(groups, g):
+    if not g:
+        on = not os.path.exists(POPPED); js = "true" if on else "false"
+        script(f"w.keepAbove = {js}; w.onAllDesktops = {js};" + (" workspace.raiseWindow(w);" if on else "")); mark(on)
+    elif not out(g): change(groups, g, FREE); mark(True); time.sleep(0.3); script(CENTER)
+    else: home(groups, g)
+
+def home(groups, g):
+    mark(False)
+    if g and out(g): change(groups, g, HELD)
 
 def main(args):
-    if "KDE" not in os.environ.get("XDG_CURRENT_DESKTOP", ""): die("--pin and --unpin need KDE Plasma")
-    groups = load()
+    if "KDE" not in os.environ.get("XDG_CURRENT_DESKTOP", ""): die("--pin, --unpin and --pop need KDE Plasma")
+    groups = load(); ours = next((g for g in groups if g[0] == f"[{NAME}]"), None)
+    if args[0] in ("toggle", "home"): return (toggle if args[0] == "toggle" else home)(groups, ours)
     if args[0] == "unpin":
-        if not any(g[0] == f"[{NAME}]" for g in groups): die("not pinned")
+        if not ours: die("not pinned")
     else:
         corner = args[1]
         if corner not in CORNERS: die("choose a corner: " + ", ".join(CORNERS))
@@ -67,7 +122,7 @@ def main(args):
     groups = [g for g in groups if g[0] != f"[{NAME}]"]
     listed(groups, args[0] == "pin")
     if args[0] == "pin":
-        rule = {"Description": "music-viz (made by music-viz --pin)", "wmclass": "pinned-music", "wmclassmatch": 1,
+        rule = {"Description": "music-viz (made by music-viz --pin)", "wmclass": WINDOW, "wmclassmatch": 1,
                 "wmclasscomplete": "false", "types": 1, "position": f"{x},{y}", "size": f"{w},{h}", "desktops": ""}
         for k, v in (("above", "false"), ("below", "true"), ("minimize", "false"), ("skippager", "true"),
                      ("skipswitcher", "true"), ("skiptaskbar", "true"), ("acceptfocus", "false"), ("decorationpolicy", "none")):
@@ -75,7 +130,8 @@ def main(args):
         for k in ("position", "size", "desktops", "above", "below", "minimize", "skippager", "skipswitcher",
                   "skiptaskbar", "acceptfocus", "decorationpolicy"): rule[k + "rule"] = 2      # 2 = force
         groups.append([f"[{NAME}]", [f"{k}={v}" for k, v in rule.items()]])
-    save(groups); reload()
+    save(groups); reload(); mark(False)
+    if args[0] == "unpin": time.sleep(0.3); script(NORMAL)           # a running panel keeps what the rule gave it
     print("music-viz: pinned to " + args[1] if args[0] == "pin" else "music-viz: unpinned")
 
 main(sys.argv[1:])

@@ -7,6 +7,7 @@ exec 2>>"${XDG_CACHE_HOME:-$HOME/.cache}/music-viz/click.log"; echo "$(date +%T)
 #   musicviz://seek/<player>?pos=<seconds>
 #   musicviz://vol/<player>?pct=<0-100>&site=<sc|yt|>
 #   musicviz://launch/spotify|soundcloud|youtube|elisa|firefox
+#   musicviz://pop/toggle
 #   musicviz://reveal/<player>?path=<file or dir/>
 #   musicviz://scnav/<player>?cmd=track|artist&url=<fallback>&hint=<title>
 url=$1; D=$(dirname "$(readlink -f "$0")")
@@ -54,6 +55,8 @@ case $action in
     # userscript not installed / tab not found: old behaviour (new tab)
     [[ -n $fallback ]] && exec "$0" "musicviz://open/$player?url=$(python3 -Ic 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$fallback")"
     exec "$0" "musicviz://focus/$player?hint=$(param hint)" ;;
+  pop)    # top right icon: pop the panel out / put it back
+    exec python3 -I "$D/pin.py" toggle ;;
   launch) # idle-screen buttons: start (or bring forward) a music source
     case $player in
       spotify)

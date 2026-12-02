@@ -129,6 +129,10 @@ while :; do
   mouse_on
   if ((redraw)); then printf '\e[2J'; shown="__force__"; fit; fi
   cols=$(tput cols); w=$((cols - TX - 1)); ((w < 10)) && w=10
+  if [[ -n ${MUSICVIZ_POP-} ]]; then      # top right: pop out / put back (pin.py)
+    [[ -e $RUN/popped ]] && pop=$'\uf08d' || pop=$'\uf08e'
+    row 1 "$(printf '%*s' $((w - 2)) '')${D}$(link musicviz://pop/toggle "$pop")${R}"
+  fi
   p=$(pick_player)
   title=""; [[ -n $p ]] && title=$(playerctl -p "$p" metadata title 2>/dev/null)
 
@@ -376,16 +380,19 @@ while :; do
   fi
   [[ $t_url == file://* ]] && t_url=""
   # title/artist/album: long text ping-pongs side to side (see scroll())
-  draw_info() {   # fixed slots in every mode: 2 title, 3 artist, 4 album, 5 source (or 5 playlist, 6 source), $CTRL volume + controls
-    local none="${D}"$'\u2014'"${R}"
+  draw_info() {   # 2 title, 3 artist, 4 album, then the playlist (if any) and the source; $CTRL volume + controls
+    local none="${D}"$'\u2014'"${R}" n=5
     row 2 "${M}${B}$(link "$t_url" "${icon}  $(scroll "$title" $((w-3)))")${R}"
     if [[ -n $artist ]]; then row 3 "${C}$(link "$a_url" $'\uf007'"  $(scroll "$artist" $((w-3)))")${R}"
     else row 3 "${D}"$'\uf007'"  ${none}"; fi
     if [[ -n $album ]]; then row 4 "${D}$(link "$l_url" $'\uf51f'"  $(scroll "$album" $((w-3)))")${R}"
+    elif [[ $sname == YouTube ]]; then n=4      # hardly ever has one: no line for it
     else row 4 "${D}"$'\uf51f'"  ${none}"; fi
     if [[ -n $pl_name ]]; then   # playlist above the source
-      row 5 "${D}$(link "$pl_url" $'\uf03a'"  $(scroll "$pl_name" $((w-3)))")${R}"; row 6 "$src_line"
-    else row 5 "$src_line"; row 6 ""; fi
+      row $((n++)) "${D}$(link "$pl_url" $'\uf03a'"  $(scroll "$pl_name" $((w-3)))")${R}"
+    fi
+    row $((n++)) "$src_line"
+    for ((; n < 7; n++)); do row $n ""; done
   }
   [[ $title != "$last_title" ]] && { tick=0; last_title=$title; }
   src_line="${D}$(link "$focus_url" "${sicon}  ${sname}")${R}"

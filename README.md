@@ -13,6 +13,7 @@
 - **Takes you there:** click the title, artist, album or source to open its page or jump to the app that's playing.
 - **Shows the playlist** you're playing from on Spotify, SoundCloud or YouTube, with a link to it. See [Playlists](#playlists).
 - **Remembers what played last.** Pausing keeps that app on the panel for 15 seconds, even if other players are paused too. Then it shows "Nothing playing".
+- **Pops out** on KDE Plasma, so you can keep it above your other windows. See [Pop it out](#pop-it-out).
 - **Reads local files,** including their tags and embedded covers.
 - **Stays useful when nothing is playing,** with buttons for Spotify, SoundCloud, YouTube, Elisa and Firefox.
 - **Recognizes ads** where it can, and dims skip and seek while they play.
@@ -27,11 +28,11 @@
 |---|---|
 | ![morning routine house mix pt.3 by gesus8 on YouTube](screenshots/youtube.png) | ![Unspoken Thoughts by Rad&Co in Elisa](screenshots/elisa.png) |
 
-These show the author's desktop, with the window at 1008x550 and the bars closer to the bottom edge than the package's default. The background is the wallpaper showing through. They were taken before the playlist line was added: the record is now a little larger, and the controls sit one row lower.
+These show the author's desktop, with the window at 1008x550 and the bars closer to the bottom edge than the package's default. The background is the wallpaper showing through. They were taken before the playlist line was added: the record is now a little larger, the controls sit one row lower, Plasma shows a pop-out icon at the top right, and YouTube has no empty album line.
 
 ## Compatibility
 
-music-viz is built for **KDE Plasma on Wayland**. The panel itself should run elsewhere, but pinning it and raising app windows both need Plasma.
+music-viz is built for **KDE Plasma on Wayland**. The panel itself should run elsewhere, but pinning it, popping it out and raising app windows need Plasma.
 
 It was developed on one computer:
 
@@ -48,15 +49,15 @@ It was developed on one computer:
 
 **Compatibility is unknown for:**
 
-- **Older Plasma versions.** `--pin` tries to handle their window-rule format, but that hasn't been tested.
+- **Older Plasma versions.** `--pin` tries to handle their window-rule format, but that hasn't been tested. Popping out needs Plasma 6.
 - **Scaled displays** (anything other than 100%). `--pin` may choose the wrong position or size.
 - **Multiple monitors.** `--pin` uses the primary screen, and there's no option to choose another.
 - **Other desktops,** such as GNOME, Hyprland and Sway.
-- **Playlist lines.** Spotify's has been seen working, but not clicking it. SoundCloud's and YouTube's have been checked piece by piece, but not yet in everyday use.
+- **Clicking a playlist line.** Spotify, SoundCloud and YouTube playlists have all been detected while playing, but the links haven't been clicked.
 - **Scratching on plain PulseAudio.** It was made on PipeWire, and has had its scripted checks mostly on Spotify.
 - **The Arch package.** It hasn't been built or run on Arch by the author.
 
-The panel was developed and used on this computer, but `--pin` and the config file are newer: they've only been checked with a copy of the window rules and a stand-in for kitty. If you try any of this, please [open an issue](https://github.com/jreaume1/music-viz/issues) and say how it went.
+The panel was developed and used on this computer, but some parts are newer. `--pin`, `--unpin` and popping out have been checked with a plain kitty window in a separate KWin 6.8 session, and the config file with a stand-in for kitty. If you try any of this, please [open an issue](https://github.com/jreaume1/music-viz/issues) and say how it went.
 
 ## Install on Arch
 
@@ -176,7 +177,7 @@ The panel opens as a normal window. On Plasma, you can pin it to a corner of you
 
 ```sh
 music-viz --pin bottom-right    # or bottom-left, top-left, top-right
-music-viz --unpin
+music-viz --unpin               # a running panel becomes a normal window again
 ```
 
 A pinned panel stays below other windows, shows on every desktop, and has no titlebar or taskbar entry.
@@ -188,6 +189,18 @@ A pinned panel stays below other windows, shows on every desktop, and has no tit
 
 On other desktops, use your window manager's own rules with the window class or app ID `pinned-music` (the title is Needle Drop).
 
+### Pop it out
+
+On Plasma, the icon at the top right of the panel keeps it in view. It works whether or not the panel is pinned:
+
+| Panel | Click the icon | Click it again |
+|---|---|---|
+| Normal window (how it starts) | Stays above other windows, on every desktop | Becomes an ordinary window again |
+| Pinned with `--pin` | Moves to the middle of the screen, above other windows, with a titlebar. You can move and resize it | Goes back to its corner, size and place below other windows |
+
+- **Panel covered?** Right-click music-viz in the application launcher and choose **Pop out / put back**, or run `music-viz --pop`.
+- **Closed it while popped out?** It's put back whenever it closes or starts.
+
 ## Controls
 
 | Where | Click or drag | Scroll | Shift + scroll |
@@ -197,6 +210,7 @@ On other desktops, use your window manager's own rules with the window class or 
 | Volume bar | Change the volume | 1% | 5% |
 | Title, artist, album, playlist, source | Click to open the page or jump to the playing app | | |
 | Previous, play/pause, next | Click to control playback | | |
+| Icon at the top right (Plasma) | Click to [pop the panel out](#pop-it-out) or put it back | | |
 
 Scrolling up goes forward or louder. A title, artist, album or playlist that doesn't fit slides back and forth.
 
@@ -242,7 +256,7 @@ The relay for the add-ons only accepts connections from your own computer (`127.
 | `spotify-nav-server.py` | Relay between the panel and the add-ons |
 | `*.user.js`, `musicviz-nav.js` | Browser scripts and Spicetify extension |
 | `cava-loop.sh`, `cava.conf` | Visualizer |
-| `pin.py` | `--pin` and `--unpin` |
+| `pin.py` | `--pin`, `--unpin` and popping out |
 | `config.example` | Settings and their defaults |
 
 ## License
