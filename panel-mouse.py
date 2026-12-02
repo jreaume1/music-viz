@@ -10,6 +10,7 @@ nowplaying.sh saves every row it draws in <rundir>/row<N> (and the volume slot i
 import base64, fcntl, math, os, re, select, struct, subprocess, sys, termios, threading, time, unicodedata, urllib.parse, urllib.request
 import scratch
 RUN, TX = sys.argv[1], int(sys.argv[2])           # state dir, text column
+CTRL = 8           # row of the bars (see geom)
 STEP = 1           # volume change per wheel notch, in %
 SEEK = 2           # seconds per notch on the progress bar
 SPIN = 1 / 8       # turns of the record per notch
@@ -49,7 +50,7 @@ def cells(text, col):
 
 def load(row):
     out = {}
-    for name, col in ((f"row{row}", TX),) + ((("vol", 1),) if row == 7 else ()):
+    for name, col in ((f"row{row}", TX),) + ((("vol", 1),) if row == CTRL else ()):
         try: out.update(cells(open(os.path.join(RUN, name), encoding="utf-8").read(), col))
         except (OSError, UnicodeDecodeError): pass
     return out
@@ -136,11 +137,11 @@ class Bar:
         f = os.path.join(VOLBAR, f"{val}.png")
         if self.b - self.a != 8 or not os.path.exists(f): return False
         pic = f"\x1b_Ga=T,f=100,t=f,i=7002,p=1,c=9,r=1,C=1,q=2;{base64.b64encode(f.encode()).decode()}\x1b\\"
-        os.write(tty, f"\x1b[7;{self.a}H{' ' * 9}\x1b[7;{self.a}H{pic}\x1b[7;{self.b + 1}H {D}{f'{val}%':<4}{R}".encode())
+        os.write(tty, f"\x1b[{CTRL};{self.a}H{' ' * 9}\x1b[{CTRL};{self.a}H{pic}\x1b[{CTRL};{self.b + 1}H {D}{f'{val}%':<4}{R}".encode())
         return True
     def draw(self, knob, tail):
         n = self.b - self.a + 1
-        os.write(tty, f"\x1b[7;{self.a}H{M}{'━' * knob}●{D}{'─' * (n - knob - 1)}{R}{tail}".encode())
+        os.write(tty, f"\x1b[{CTRL};{self.a}H{M}{'━' * knob}●{D}{'─' * (n - knob - 1)}{R}{tail}".encode())
     def position(self, sec, total):
         """Draws the progress bar at sec seconds, to the pixel if nowplaying.sh made the pictures."""
         n = self.b - self.a + 1; part = max(0.0, min(1.0, sec / total)) if total else 0.0; s = int(sec)
@@ -148,8 +149,8 @@ class Bar:
         tail = f"  {D}{f(s)} / {f(total)}{R}\x1b[K"; pic = os.path.join(SEEKBAR, f"{n}-knob.png")
         if not os.path.exists(pic): return self.draw(min(n - 1, int(part * n)), tail)
         w = n * 10; x = w - min(w - 5, max(5, round(part * w)))      # the knob stays whole at both ends
-        os.write(tty, (f"\x1b[7;{self.a}H\x1b_Ga=T,f=100,t=f,i=7003,p=1,x={x},y=0,w={w},h=20,c={n},r=1,C=1,q=2;"
-                       f"{base64.b64encode(pic.encode()).decode()}\x1b\\\x1b[7;{self.b + 1}H{tail}").encode())
+        os.write(tty, (f"\x1b[{CTRL};{self.a}H\x1b_Ga=T,f=100,t=f,i=7003,p=1,x={x},y=0,w={w},h=20,c={n},r=1,C=1,q=2;"
+                       f"{base64.b64encode(pic.encode()).decode()}\x1b\\\x1b[{CTRL};{self.b + 1}H{tail}").encode())
     def move(self, x, px, cell):                          # drag to column x, pixel px
         n = self.b - self.a + 1; i = max(0, min(n - 1, x - self.a))
         if self.kind == "vol": return self.volume(i * 100 // max(1, n - 1))
@@ -184,9 +185,16 @@ def cellsize():
     rows, cols, w, h = struct.unpack("HHHH", fcntl.ioctl(tty, termios.TIOCGWINSZ, b"\0" * 8))
     return (w / cols, h / rows) if w and h else (10.0, 20.0)
 
+def geom():
+    """Reads where things are: nowplaying.sh fits them to the height of the pane."""
+    global CTRL
+    try: c, w, h, x = (int(n) for n in open(os.path.join(RUN, "geom")).read().split())
+    except (OSError, ValueError): return
+    CTRL, Record.W, Record.H, Record.COL = c, w, h, x + 1
+
 class Record:
-    """The record in the hand. Drawn by nowplaying.sh in the 12x6 cells from column 3, row 1 on."""
-    COL, ROW, W, H = 3, 1, 12, 6
+    """The record in the hand. Drawn by nowplaying.sh in the WxH cells from column COL, row ROW on."""
+    COL, ROW, W, H = 2, 1, 14, 7
     def __init__(self, deck):
         self.deck, self.flag, self.n = deck, os.path.join(RUN, "drag-rec"), 0
         self.left = None                                  # picture still there from the last time
@@ -195,7 +203,7 @@ class Record:
         return math.atan2(y, x), math.hypot(x, y)
     def on(self, px, py, cell): return self.polar(px, py, cell)[1] <= self.H / 2 * cell[1]
     def grab(self, px, py, cell):
-        bar = next((b for b in (bar_at(m, x) for m in (load(7),) for x in m) if b and b[0] == "seek"), None)
+        bar = next((b for b in (bar_at(m, x) for m in (load(CTRL),) for x in m) if b and b[0] == "seek"), None)
         now = self.deck.now()                             # no progress bar: an ad, nothing playing, can't seek
         if not bar or not now or not self.deck.grab(int(param(bar[3], "len") or 0)): return False
         open(self.flag, "w").close(); self.n += 1
@@ -262,7 +270,7 @@ def main():
         what, until = "", 0.0
     def notch(x, y, px, py, cell, up, n):           # n: 1, or FAST with Shift
         nonlocal what, until
-        over = "rec" if record.on(px, py, cell) else "vol" if y == 7 and x <= VOL_W else "seek" if y == 7 else ""
+        over = "rec" if record.on(px, py, cell) else "vol" if y == CTRL and x <= VOL_W else "seek" if y == CTRL else ""
         if what and over != what: done()
         sign = 1 if up else -1
         if over == "vol":
@@ -273,7 +281,7 @@ def main():
             what, until = over, time.monotonic() + SETTLED; record.spin(sign * SPIN * n)
         elif over == "seek":
             if not what:
-                bar = bar_at(load(7), x); now = record.deck.now()
+                bar = bar_at(load(CTRL), x); now = record.deck.now()
                 if not bar or bar[0] != "seek" or not now or record.deck.busy: return
                 seek.hold(bar); seek.val = int(record.deck.where(now))
             total = int(param(seek.url, "len") or 0)
@@ -293,6 +301,7 @@ def main():
             buf += data; last = 0
             for m in MOUSE.finditer(buf):
                 last = m.end(); b, px, py = (int(g) for g in m.groups()[:3]); up = m.group(4) == b"m"
+                if not b & 32: geom()                      # not in the middle of a drag
                 cell = cellsize(); x, y = int(px // cell[0]) + 1, int(py // cell[1]) + 1
                 if b & 64:                                 # wheel: 64 up, 65 down, 66/67 sideways
                     if drag or turning or (b & 2 and not b & 4): continue

@@ -12,17 +12,37 @@
   /vol?host=    -> "<percent> <muted>" of the page on that host: the playing one, else the last to play
   /setvol?host=&pct=  asks that page to change its volume. Needs an X-Music-Viz header: other
                 websites can't send one here, so only the panel can change the volume
+  /src?id=&from=&fname=  that page says which playlist it plays from: path of the set (SoundCloud) or list id
+                (YouTube), and its name if known. Needs an X-Music-Viz header, like /setvol
+  /from?host=   -> those two, one per line, for the page /vol would take. Needs the header too
   /soundcloud-nav.user.js, /page-volume.user.js  -> the userscripts (Violentmonkey installs them)"""
 import os, re, threading, time, unicodedata, http.server, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 OK = {"": re.compile(r'^/((track|album|artist|playlist)/[A-Za-z0-9]{10,40}|collection/tracks)$'),
-      "sc": re.compile(r'^(track|artist|go:/[A-Za-z0-9_./-]{1,200})$')}
+      "sc": re.compile(r'^(track|artist|go:/(?!/)[A-Za-z0-9_./:-]{1,200})$')}        # not //: that would be another site
 ID, HOST, PCT = re.compile(r'[a-z0-9]{1,20}'), re.compile(r'[A-Za-z0-9.-]{1,100}'), re.compile(r'100|[0-9]{1,2}')
+FROM = re.compile(r'/[A-Za-z0-9_-]{1,80}/sets/[A-Za-z0-9_-]{1,120}(/s-[A-Za-z0-9]{1,40})?|/discover/sets/[A-Za-z0-9_:.-]{1,120}|[A-Za-z0-9_-]{2,64}')
 PLAYLIST = re.compile(r'/(playlist/[A-Za-z0-9]{10,40}|collection/tracks)')
 SPOTIFY = 'https://xpui.app.spotify.com'        # browsers set Origin themselves: no website can pretend to be it
 pending, seen, ad_seen = {}, {}, {}
 playing_from = ('', '', 0)                     # page, name, when reported
 pages, lock = {}, threading.Condition()        # page id -> what its volume userscript last said
+
+def clean(name):
+    """A name fit to be shown in a terminal."""
+    return "".join(c for c in name if unicodedata.category(c)[0] != "C")[:120].strip()
+
+def source(q):
+    """A page says which playlist it plays from."""
+    one = lambda k: q.get(k, [""])[0]
+    with lock:
+        p = pages.get(one("id"))
+        if p: p.update(source=one("from") if FROM.fullmatch(one("from")) else "", name=clean(one("fname")))
+
+def getfrom(host):
+    with lock:
+        p = find(host)
+        return f'{p.get("source", "")}\n{p.get("name", "")}' if p else ""
 
 def report(q):
     """A page reports its volume; returns the change it should make, if any."""
@@ -96,7 +116,7 @@ class H(http.server.BaseHTTPRequestHandler):
             global playing_from
             if self.headers.get("Origin") == SPOTIFY:
                 path, name = q.get("path", [""])[0], q.get("name", [""])[0]
-                name = "".join(c for c in name if unicodedata.category(c)[0] != "C")[:120].strip()
+                name = clean(name)
                 playing_from = (path, name, time.time()) if PLAYLIST.fullmatch(path) and name else ("", "", 0)
             return self.reply("")
         if u.path == "/playlist":
@@ -109,6 +129,10 @@ class H(http.server.BaseHTTPRequestHandler):
             try: return self.reply(wait_want(q.get("id", [""])[0]))
             except OSError: return            # the page went away meanwhile
         if u.path == "/vol": return self.reply(getvol(host))
+        if u.path == "/src":
+            if self.headers.get("X-Music-Viz"): source(q)
+            return self.reply("")
+        if u.path == "/from": return self.reply(getfrom(host) if self.headers.get("X-Music-Viz") else "")
         if u.path == "/setvol":
             return self.reply(setvol(host, q.get("pct", [""])[0]) if self.headers.get("X-Music-Viz") else "")
         if u.path in ("/soundcloud-nav.user.js", "/page-volume.user.js"):

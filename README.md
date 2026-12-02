@@ -11,7 +11,7 @@
 - **Scratches like a turntable.** Grab the record and turn it: the song plays at the speed of your hand, forwards or backwards, and carries on from where you let go.
 - **Gives you controls:** previous, play/pause, next, a seek bar and a volume slider.
 - **Takes you there:** click the title, artist, album or source to open its page or jump to the app that's playing.
-- **Shows your Spotify playlist,** with a link to open it in the app (needs the [Spotify add-on](#spotify)).
+- **Shows the playlist** you're playing from on Spotify, SoundCloud or YouTube, with a link to it. See [Playlists](#playlists).
 - **Remembers what played last.** Pausing keeps that app on the panel for 15 seconds, even if other players are paused too. Then it shows "Nothing playing".
 - **Reads local files,** including their tags and embedded covers.
 - **Stays useful when nothing is playing,** with buttons for Spotify, SoundCloud, YouTube, Elisa and Firefox.
@@ -27,7 +27,7 @@
 |---|---|
 | ![morning routine house mix pt.3 by gesus8 on YouTube](screenshots/youtube.png) | ![Unspoken Thoughts by Rad&Co in Elisa](screenshots/elisa.png) |
 
-These show the author's desktop, with the window at 1008x550 and the bars closer to the bottom edge than the package's default. The background is the wallpaper showing through.
+These show the author's desktop, with the window at 1008x550 and the bars closer to the bottom edge than the package's default. The background is the wallpaper showing through. They were taken before the playlist line was added: the record is now a little larger, and the controls sit one row lower.
 
 ## Compatibility
 
@@ -52,7 +52,7 @@ It was developed on one computer:
 - **Scaled displays** (anything other than 100%). `--pin` may choose the wrong position or size.
 - **Multiple monitors.** `--pin` uses the primary screen, and there's no option to choose another.
 - **Other desktops,** such as GNOME, Hyprland and Sway.
-- **The Spotify playlist line.** It's new, and has only been checked with simulated reports, not yet with Spotify itself.
+- **Playlist lines.** Spotify's has been seen working, but not clicking it. SoundCloud's and YouTube's have been checked piece by piece, but not yet in everyday use.
 - **Scratching on plain PulseAudio.** It was made on PipeWire, and has had its scripted checks mostly on Spotify.
 - **The Arch package.** It hasn't been built or run on Arch by the author.
 
@@ -81,14 +81,16 @@ That's all you need. The two add-ons below are optional.
 
 ### SoundCloud and YouTube
 
-These browser scripts let the panel control the volume on YouTube, YouTube Music and SoundCloud pages. On SoundCloud, they also open track, artist and album pages without stopping the music.
+These browser scripts let the panel control the volume on YouTube, YouTube Music and SoundCloud pages, and show the [playlist](#playlists) you're playing from. On SoundCloud, they also open track, artist and album pages without stopping the music.
 
 1. Install Violentmonkey for [Firefox](https://addons.mozilla.org/firefox/addon/violentmonkey/) or [another browser](https://violentmonkey.github.io/get-it/).
 2. Start `music-viz` and leave it running. It serves the scripts from your own computer.
 3. Open each link and click **Install**:
-   - [Page volume](http://127.0.0.1:8974/page-volume.user.js)
+   - [Page volume and playlists](http://127.0.0.1:8974/page-volume.user.js)
    - [SoundCloud links and ad detection](http://127.0.0.1:8974/soundcloud-nav.user.js)
 4. Reload any open YouTube and SoundCloud tabs. If Violentmonkey asks to allow requests to `127.0.0.1`, allow them.
+
+After updating music-viz, restart it, then open the links again, confirm the reinstall and reload the tabs.
 
 ### Spotify
 
@@ -130,6 +132,20 @@ spicetify backup apply
 
 If you already use Spicetify, finish with `spicetify apply` instead. Do the same after updating music-viz: copy `musicviz-nav.js` again and run `spicetify apply`, which restarts Spotify. After a Spotify update, run `spicetify backup apply` again. For other setups, see the [Spicetify docs](https://spicetify.app/docs/getting-started).
 
+## Playlists
+
+When a song plays from a playlist, the panel shows its name above the source line.
+
+| Source | What it needs | Clicking the playlist |
+|---|---|---|
+| Spotify | The [Spotify add-on](#spotify) | Opens it in the Spotify app |
+| SoundCloud, in Firefox | The [Page volume and playlists](#soundcloud-and-youtube) script | Opens it in the playing tab with the SoundCloud links script, otherwise in a new tab |
+| YouTube, in Firefox | Nothing; the same script adds more names | Opens it in a new tab. Mixes jump to the playing tab |
+
+- **Spotify:** playlists and Liked Songs. Albums have their own line.
+- **SoundCloud:** sets and playlists. An album that's already on the album line isn't repeated. A private set shows the name from its address, and a personal mix shows as "SoundCloud playlist".
+- **YouTube:** playlists, albums, mixes, Watch later and Liked videos. Public names are looked up on YouTube. Private playlists and mixes get their name from the page through the script; without it they show as "Playlist" or "Mix".
+
 ## Customize
 
 Copy the example config, edit it and restart `music-viz`:
@@ -151,6 +167,8 @@ cp /usr/share/music-viz/config.example ~/.config/music-viz/config
 | `bar_colors` | Six colors | Visualizer, from bottom to top |
 
 Invalid values are reported in the terminal and replaced by the default. Package updates leave your config alone.
+
+If the window is too short for the full layout, the record shrinks and the lowest text lines are left out, so the controls stay usable.
 
 ## Pin it to your desktop
 
@@ -180,7 +198,7 @@ On other desktops, use your window manager's own rules with the window class or 
 | Title, artist, album, playlist, source | Click to open the page or jump to the playing app | | |
 | Previous, play/pause, next | Click to control playback | | |
 
-Scrolling up goes forward or louder.
+Scrolling up goes forward or louder. A title, artist, album or playlist that doesn't fit slides back and forth.
 
 ### Scratching
 
@@ -207,7 +225,7 @@ Players can't play backwards or at other speeds, so the panel plays back audio i
 
 While music plays, the panel keeps up to about 90 seconds of the playing app's audio in memory, for scratching. It records only that app's stream, is set not to switch to another source such as a microphone, and never saves the audio to disk.
 
-The relay for the add-ons only accepts connections from your own computer (`127.0.0.1:8974`). To find links and cover art, the panel contacts Spotify, SoundCloud, YouTube and the servers hosting the art, which can reveal what you're playing. The Spotify add-on tells the relay which playlist is playing; the relay accepts that only from the Spotify app, and websites can't read it.
+The relay for the add-ons only accepts connections from your own computer (`127.0.0.1:8974`). To find links, playlist names and cover art, the panel contacts Spotify, SoundCloud, YouTube and the servers hosting the art, which can reveal what you're playing. The Spotify add-on and the page volume script tell the relay which playlist is playing. The relay takes that only from the Spotify app, or with a header other websites can't send, and websites can't read it.
 
 ## For developers
 
@@ -220,7 +238,7 @@ The relay for the add-ons only accepts connections from your own computer (`127.
 | `volume.sh` | Reads and sets the volume |
 | `scratch.py` | Turntable: keeps recent audio and plays it at the record's speed |
 | `make-record.sh`, `make-volbar.py`, `make-seekbar.py` | Draw the record and the bars |
-| `uploader.sh` | Looks up YouTube and SoundCloud pages |
+| `uploader.sh` | Looks up YouTube and SoundCloud pages and playlist names |
 | `spotify-nav-server.py` | Relay between the panel and the add-ons |
 | `*.user.js`, `musicviz-nav.js` | Browser scripts and Spicetify extension |
 | `cava-loop.sh`, `cava.conf` | Visualizer |

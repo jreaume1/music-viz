@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         music-viz: page volume
 // @namespace    music-viz.local
-// @version      1.2
-// @description  Lets the pinned music panel show and change the volume of the YouTube and SoundCloud players. Idle until something plays; only talks to this computer.
+// @version      1.3
+// @description  Lets the pinned music panel show and change the volume of the YouTube and SoundCloud players, and show the playlist they play from. Idle until something plays; only talks to this computer.
 // @match        https://www.youtube.com/*
 // @match        https://music.youtube.com/*
 // @match        https://soundcloud.com/*
@@ -66,6 +66,35 @@
     return el && { get: () => [el.volume * 100, el.muted], set: (v) => { el.volume = v / 100; if (v) el.muted = false; } };
   }
 
+  // the playlist being played from: [path of the set (SoundCloud) or list id (YouTube), name if the page shows it]
+  function playlist() {
+    if (/(^|\.)soundcloud\.com$/.test(here)) {       // the song's link in the player says so
+      const a = $('a.playbackSoundBadge__titleLink'), q = a ? new URL(a.href).searchParams : null;
+      const set = q && q.get('in'), own = q && q.get('in_system_playlist');
+      return [set ? '/' + set : own ? '/discover/sets/' + own : '', ''];
+    }
+    if (/(^|\.)youtube\.com$/.test(here)) {
+      const list = new URLSearchParams(location.search).get('list') || '';
+      if (!/^[\w-]{2,64}$/.test(list)) return ['', ''];
+      const bar = 'ytd-playlist-panel-renderer ', mix = list.startsWith('RD') ? `, ${bar}h3 .title` : '';   // mixes have no link
+      const a = [...document.querySelectorAll(`${bar}a[href^="/playlist?list=${list}"]${mix}`)].find((e) => e.textContent.trim());
+      return [list, a ? a.textContent.trim() : ''];
+    }
+    return ['', ''];
+  }
+  let told = '', toldAt = 0;
+  function tell() {                                  // on its own, so that it can't get in the way of the volume
+    let f = ['', '']; try { f = playlist(); } catch (e) {}
+    const s = f.join('\n');
+    if (s === told && Date.now() - toldAt < 5000) return;
+    told = s; toldAt = Date.now();
+    GM_xmlhttpRequest({
+      method: 'GET', timeout: 2000, headers: { 'X-Music-Viz': '1' },
+      url: `http://127.0.0.1:8974/src?id=${id}&from=${encodeURIComponent(f[0])}&fname=${encodeURIComponent(f[1])}`,
+      onerror: () => {}, ontimeout: () => {},
+    });
+  }
+
   const id = Math.random().toString(36).slice(2, 12);
   let top = '';                                      // embedded player: the site it is embedded in
   if (window !== window.top) try { top = new URL(document.referrer).hostname; } catch (e) {}
@@ -77,7 +106,7 @@
     GM_xmlhttpRequest({
       method: 'GET', timeout: 2000,
       url: `http://127.0.0.1:8974/page?id=${id}&host=${here}&top=${top}&vol=${v}&muted=${muted ? 1 : 0}&playing=${playing ? 1 : 0}&w=0`,
-      onload: () => { if (!listening) { listening = true; listen(); } setTimeout(poll, playing ? 400 : 1000); },
+      onload: () => { if (!listening) { listening = true; listen(); } if (window === window.top) tell(); setTimeout(poll, playing ? 400 : 1000); },
       onerror: () => setTimeout(poll, 5000),
       ontimeout: () => setTimeout(poll, 5000),
     });

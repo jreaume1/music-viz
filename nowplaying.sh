@@ -6,7 +6,7 @@ CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz; mkdir -p "$CACHE"
 C=$'\e[38;2;'${MUSICVIZ_ACCENT:-94;241;255}m; M=$'\e[38;2;'${MUSICVIZ_MAIN:-255;94;241}m; D=$'\e[38;2;'${MUSICVIZ_DIM:-120;120;140}m
 B=$'\e[1m'; R=$'\e[0m'
 PAUSE_IDLE=15      # seconds paused before the panel falls back to the "Nothing playing" view
-IMG_W=12; IMG_H=6; TX=$((IMG_W + 6))          # record box (cells) and text column
+TX=18 CTRL=8                                  # text column; row of the volume, controls and progress bar (see fit)
 printf '\e[?25l\e[2J'; trap 'printf "\e[?25h"; clear_img; clear_bar' EXIT
 REC_ID=7001 BAR_ID=7002 SEEK_ID=7003                       # kitty image ids: the record and the volume bar (panel-mouse.py)
 clear_img() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $REC_ID; }
@@ -42,14 +42,20 @@ scroll() {
 LAST=$CACHE/last-player; last_p=""; [[ -f $LAST ]] && read -r last_p < "$LAST"      # survives restarts
 rec_since=0; tick=0; last_title=""; paused_key=""; paused_since=0; est_key=""; est_ms=0; est_last=""; hold_key=""
 fmt() { local s=${1%.*}; s=${s:-0}; printf '%d:%02d' $((s/60)) $((s%60)); }
-row() { [[ $1 == 7 && -e $RUN/drag-seek ]] && return; save "row$1" "$2"; printf '\e[%d;%dH\e[K%s' "$1" "$TX" "$2"; }   # print at row, text column
+row() { (($1 >= CTRL)) && return; save "row$1" "$2"; printf '\e[%d;%dH\e[K%s' "$1" "$TX" "$2"; }   # print at row, text column
+ctl() { [[ -e $RUN/drag-seek ]] && return; save "row$CTRL" "$1"; printf '\e[%d;%dH\e[K%s' "$CTRL" "$TX" "$1"; }   # the controls row
+fit() {   # fits the record and the controls to the height of the pane (text that has no row left is dropped)
+  local h was=$CTRL; h=$(tput lines); CTRL=$((h > 8 ? 8 : h < 4 ? 4 : h))
+  IMG_H=$((CTRL - 1)); IMG_W=$((IMG_H * 2)); IMG_X=$(((16 - IMG_W) / 2))      # record box (cells), over the volume
+  ((CTRL != was)) && { rm -f "$RUN"/row*; saved=(); }
+  save geom "$CTRL $IMG_W $IMG_H $IMG_X"; }
 # volume slot: the 16 cells under the record, level with the transport buttons ("" clears it)
 # $2 = volume whose picture goes over the bar, "" for none
 volrow() { [[ -e $RUN/drag-vol ]] && return; save vol "$1"
   local pic; pic=$(clear_bar)
-  [[ -n $2 ]] && pic=$'\e[7;3H\e_Ga=T,f=100,t=f,i='$BAR_ID',p=1,c=9,r=1,C=1,q=2;'$(printf '%s' "$VOLBAR/$2.png" | base64 -w0)$'\e\\'
-  printf '\e[7;1H%16s\e[7;1H%s%s' "" "$1" "$pic"; }
-# progress bar picture (make-seekbar.py): draw_seek moves it on between the redraws of row 7
+  [[ -n $2 ]] && pic=$'\e['$CTRL$';3H\e_Ga=T,f=100,t=f,i='$BAR_ID',p=1,c=9,r=1,C=1,q=2;'$(printf '%s' "$VOLBAR/$2.png" | base64 -w0)$'\e\\'
+  printf '\e[%d;1H%16s\e[%d;1H%s%s' "$CTRL" "" "$CTRL" "$1" "$pic"; }
+# progress bar picture (make-seekbar.py): draw_seek moves it on between the redraws of its row
 seek_on=0; bar_hold=0; disp_key=""; disp_ms=0; disp_at=0
 clear_seek() { ((seek_on)) && printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $SEEK_ID; seek_on=0; }
 draw_seek() {
@@ -60,8 +66,8 @@ draw_seek() {
   local t=${EPOCHREALTIME/./} ms f W=$((bw * 10)); t=${t:0:-3}; ms=$disp_ms
   [[ $st == Playing ]] && ms=$((ms + t - disp_at))
   f=$((ms * W / (len / 1000))); ((f < 0)) && f=0; ((f > W)) && f=$W
-  printf '\e[7;%dH\e_Ga=T,f=100,t=f,i=%d,p=1,x=%d,y=0,w=%d,h=20,c=%d,r=1,C=1,q=2;%s\e\\' \
-    $((TX + 14)) $SEEK_ID $((W - f)) $W $bw "$seek_b64"
+  printf '\e[%d;%dH\e_Ga=T,f=100,t=f,i=%d,p=1,x=%d,y=0,w=%d,h=20,c=%d,r=1,C=1,q=2;%s\e\\' \
+    $CTRL $((TX + 14)) $SEEK_ID $((W - f)) $W $bw "$seek_b64"
 }
 # the position shown: runs on its own, eased towards what the player says (some only report whole seconds)
 track_seek() {   # $1 = position in ms, measured at $pos_at
@@ -86,7 +92,7 @@ place() { # $1 = image file or "" to clear
   [[ -e $RUN/drag-rec ]] && { shown="__force__"; return; }      # record in hand (panel-mouse.py draws it)
   [[ $1 == "$shown" && $redraw == 0 ]] && return
   clear_img
-  [[ -n $1 && -f $1 ]] && kitten icat --stdin=no --transfer-mode=file --image-id $REC_ID --align left --place ${IMG_W}x${IMG_H}@2x0 "$1" 2>/dev/null
+  [[ -n $1 && -f $1 ]] && kitten icat --stdin=no --transfer-mode=file --image-id $REC_ID --align left --place ${IMG_W}x${IMG_H}@${IMG_X}x0 "$1" 2>/dev/null
   printf '\e[?1002h\e[?1016h'      # icat may switch mouse reporting off
   shown=$1; rec_since=$EPOCHREALTIME
 }
@@ -116,12 +122,12 @@ sc_last_view() {   # after the SoundCloud button is clicked: show the last track
   volrow ""
   local total="-:--"; [[ $d =~ ^[0-9]+$ ]] && total=$(fmt "$d")
   bw=$((w - 8 - ${#total} - 3 - 12)); ((bw < 5)) && bw=5
-  row 7 "${D} "$''"   "$''"   "$''"    $(printf '─%.0s' $(seq 1 $bw))  0:00 / ${total}${R}"
+  ctl "${D} "$''"   "$''"   "$''"    $(printf '─%.0s' $(seq 1 $bw))  0:00 / ${total}${R}"
 }
 
 while :; do
   mouse_on
-  if ((redraw)); then printf '\e[2J'; shown="__force__"; fi
+  if ((redraw)); then printf '\e[2J'; shown="__force__"; fit; fi
   cols=$(tput cols); w=$((cols - TX - 1)); ((w < 10)) && w=10
   p=$(pick_player)
   title=""; [[ -n $p ]] && title=$(playerctl -p "$p" metadata title 2>/dev/null)
@@ -164,7 +170,7 @@ while :; do
     row 4 "${D}"$'\uf2d0'"  ${C}${apps}${R}"
     row 5 ""; row 6 ""; volrow ""
     bw=$((w - 11 - 3 - 12)); ((bw < 5)) && bw=5   # same geometry as the playing row
-    row 7 "${D} "$'\uf048'"   "$'\uf04b'"   "$'\uf051'"    $(printf '─%.0s' $(seq 1 $bw))  -:-- / -:--${R}"
+    ctl "${D} "$'\uf048'"   "$'\uf04b'"   "$'\uf051'"    $(printf '─%.0s' $(seq 1 $bw))  -:-- / -:--${R}"
     sleep 1; continue
   fi
 
@@ -332,6 +338,37 @@ while :; do
       l_url=$(printf 'musicviz://scnav/%s?cmd=%s&url=%s&hint=%s' "$p" "$(urlenc "go:${sc_alb_url#https://soundcloud.com}")" "$(urlenc "$sc_alb_url")" "$(urlenc "$title")")
     fi
   fi
+  # SoundCloud, YouTube: the playlist it plays from, as told by page-volume.user.js (YouTube: else by the address)
+  if [[ $sname == SoundCloud || $sname == YouTube ]] && ((!generic)); then
+    host=""; [[ $url =~ ^https?://([A-Za-z0-9.-]+) ]] && host=${BASH_REMATCH[1]}
+    { read -r pl_src; read -r pl_name; } < <(curl -fs --max-time 0.5 -H 'X-Music-Viz: 1' "http://127.0.0.1:8974/from?host=$host"; echo)
+    [[ $sname == YouTube && -z $pl_src && $url =~ [?\&]list=([A-Za-z0-9_-]{2,64}) ]] && pl_src=${BASH_REMATCH[1]}
+    pl_page=""; pl_else=Playlist
+    if [[ $sname == YouTube && $pl_src =~ ^[A-Za-z0-9_-]{2,64}$ ]]; then
+      pl_page=https://www.youtube.com/playlist?list=$pl_src
+      [[ $host == music.youtube.com ]] && pl_page=https://music.youtube.com/playlist?list=$pl_src
+      pl_url=$(ob "$pl_page")
+      case $pl_src in
+        WL) pl_name="Watch later" ;;  LL) pl_name="Liked videos" ;;  LM) pl_name="Liked music" ;;
+        RDCLAK*) ;;
+        RD*) pl_name=${pl_name:-Mix}; pl_url=$focus_url ;;     # endless, without a page of its own: go to the tab
+      esac
+    elif [[ $sname == SoundCloud && $pl_src == /*/sets/* && https://soundcloud.com$pl_src != "$sc_alb_url" ]]; then   # (albums have their line)
+      pl_page=https://soundcloud.com$pl_src; pl_url=$(sn "$(urlenc "go:$pl_src")" "$pl_page")
+      pl_else=${pl_src#*/sets/}; pl_else=${pl_else%%/*}; pl_else=${pl_else//-/ }
+      [[ $pl_src == /discover/* ]] && pl_else="SoundCloud playlist"
+    fi
+    if [[ -z $pl_page ]]; then pl_name=""
+    elif [[ -z $pl_name ]]; then
+      plf=$CACHE/links/pl-$(printf '%s' "$pl_page" | md5sum | cut -c1-16)
+      if [[ -s $plf ]]; then read -r pl_name < "$plf"
+      elif ((EPOCHSECONDS - $(stat -c %Y "$plf.try" 2>/dev/null || echo 0) > 600)); then      # ask every 10 minutes at most
+        mkdir -p "$CACHE/links"; touch "$plf.try"
+        ( out=$("$DIR/uploader.sh" "${sname}List" "$pl_page"); [[ -n $out ]] && printf '%s\n' "$out" > "$plf" ) &
+      fi
+      pl_name=${pl_name:-$pl_else}
+    fi
+  fi
   if [[ $sname == SoundCloud && $st == Playing ]] && ((!generic)); then   # remember it (see sc_last_view)
     sc_now=$(printf '%s\n' "$title" "$artist" "$album" "$sc_track" "$sc_au" "$sc_alb_url" "$rec" "$sc_dur")
     if [[ $sc_now != "$sc_saved" ]]; then
@@ -339,7 +376,7 @@ while :; do
   fi
   [[ $t_url == file://* ]] && t_url=""
   # title/artist/album: long text ping-pongs side to side (see scroll())
-  draw_info() {   # fixed slots in every mode: 2 title, 3 artist, 4 album, 5 source, 7 volume + controls
+  draw_info() {   # fixed slots in every mode: 2 title, 3 artist, 4 album, 5 source (or 5 playlist, 6 source), $CTRL volume + controls
     local none="${D}"$'\u2014'"${R}"
     row 2 "${M}${B}$(link "$t_url" "${icon}  $(scroll "$title" $((w-3)))")${R}"
     if [[ -n $artist ]]; then row 3 "${C}$(link "$a_url" $'\uf007'"  $(scroll "$artist" $((w-3)))")${R}"
@@ -447,12 +484,12 @@ while :; do
       if [[ $can_seek == false ]]; then bar+="$ch"
       else bar+="${O}musicviz://seek/$p?pos=$(( (2 * i + 1) * lens / (2 * bw) ))&len=$lens${E}${ch}${X}"; fi
     done
-    row 7 "${controls}   ${bar}${R}  ${D}${t}${R}"; draw_seek
-  elif ((ad)); then clear_seek; row 7 "${controls}"
+    ctl "${controls}   ${bar}${R}  ${D}${t}${R}"; draw_seek
+  elif ((ad)); then clear_seek; ctl "${controls}"
   else   # no length known yet: keep the bar visible, just not clickable
     clear_seek
     bw=$((w - 11 - 3 - 12)); ((bw < 5)) && bw=5
-    row 7 "${controls}   ${D}$(printf '─%.0s' $(seq 1 $bw))  -:-- / -:--${R}"
+    ctl "${controls}   ${D}$(printf '─%.0s' $(seq 1 $bw))  -:-- / -:--${R}"
   fi
   for k in 1 2 3; do sleep 0.25; tick=$((tick + 1)); draw_info; draw_seek; done; sleep 0.25; tick=$((tick + 1))
 done
