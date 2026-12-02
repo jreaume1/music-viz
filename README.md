@@ -1,20 +1,47 @@
 # music-viz
 
-A now-playing panel for your Linux desktop: a spinning vinyl record with the album art on its label, clickable track info and controls, and a [cava](https://github.com/karlstav/cava) visualizer, all inside a [kitty](https://sw.kovidgoyal.net/kitty/) window.
+**A now-playing panel for your Linux desktop.** Your album art spins on a vinyl record, the track info and controls are clickable, and a [cava](https://github.com/karlstav/cava) visualizer moves along underneath. It all runs inside a [kitty](https://sw.kovidgoyal.net/kitty/) terminal window.
 
 ![Karma Police by Radiohead, playing on Spotify](screenshots/spotify.png)
 
-## Features
+## What it does
 
-- **Any MPRIS player:** Spotify, Firefox and Chromium (YouTube, SoundCloud), Elisa, VLC and more. It follows whatever is playing.
-- **Spinning record** made from the cover art. It stops when you pause.
-- **Clickable everything:** title, artist, album, source, previous/play/next and the progress bar.
-- **Volume slider:** click, drag or scroll. It changes the app's own volume, or the web page's with the userscript below.
-- **Local files:** reads tags and embedded covers.
-- **Idle screen** with buttons for Spotify, SoundCloud, YouTube, Elisa and Firefox.
-- **Ad handling:** skip and seek are dimmed during ads it can recognize.
+- **Follows your music.** Works with MPRIS players such as Spotify, Firefox, Chromium, Elisa and VLC, including SoundCloud and YouTube in the browser.
+- **Spins a record** made from the cover art, and stops it when you pause.
+- **Gives you controls:** previous, play/pause, next, a seek bar and a volume slider.
+- **Takes you there:** click the title, artist, album or source to open its page or jump to the app that's playing.
+- **Reads local files,** including their tags and embedded covers.
+- **Stays useful when nothing is playing,** with buttons for Spotify, SoundCloud, YouTube, Elisa and Firefox.
+- **Recognizes ads** where it can, and dims skip and seek while they play.
 
-## Install (Arch)
+## Compatibility
+
+music-viz is built for **KDE Plasma on Wayland**. The panel itself should run elsewhere, but pinning it and raising app windows both need Plasma.
+
+It was developed on one computer:
+
+| | |
+|---|---|
+| **OS** | Fedora Linux 45 (KDE Plasma Desktop Edition), kernel 7.3.6 |
+| **Desktop** | KDE Plasma 6.8.3 on Wayland, Qt 6.11.2, KDE Frameworks 6.32.0 |
+| **Display** | One monitor, 2560x1440 at 100% scale |
+| **Hardware** | Intel Core i7-12700KF, NVIDIA GeForce RTX 3060 |
+| **Terminal and visualizer** | kitty 0.48.2, cava 0.10.2 |
+| **Audio and media** | PipeWire 1.6.12, playerctl 2.4.1, FFmpeg 9.0.2, ImageMagick 7.1.2 |
+| **Apps** | Firefox 161.0, Spotify 1.2.95 (Flatpak), Spicetify 2.46.7 |
+| **Scripting** | Bash 5.3.15, Python 3.15.2 |
+
+**Compatibility is unknown for:**
+
+- **Older Plasma versions.** `--pin` tries to handle their window-rule format, but that hasn't been tested.
+- **Scaled displays** (anything other than 100%). `--pin` may choose the wrong position or size.
+- **Multiple monitors.** `--pin` uses the primary screen, and there's no option to choose another.
+- **Other desktops,** such as GNOME, Hyprland and Sway.
+- **The Arch package.** It hasn't been built or run on Arch by the author.
+
+The panel was developed and used on this computer, but `--pin` and the config file are newer: they've only been checked with a copy of the window rules and a stand-in for kitty. If you try any of this, please [open an issue](https://github.com/jreaume1/music-viz/issues) and say how it went.
+
+## Install on Arch
 
 ```sh
 sudo pacman -S --needed git base-devel
@@ -23,141 +50,148 @@ cd music-viz
 makepkg -si
 ```
 
-Recommended extras:
+Recommended extras, for icons, window raising on Plasma and PipeWire audio:
 
 ```sh
 sudo pacman -S --needed ttf-firacode-nerd qt6-tools pipewire-pulse
 ```
 
-Then start it with `music-viz`, or **Music Viz** in your app menu. It opens at 1008x490, like the screenshot; see [Customize](#customize).
+Now play something and run `music-viz`, or open **Music Viz** from your app menu.
 
-The steps below are optional. Without them you still get track info, controls, the record and the visualizer.
+That's all you need. The two add-ons below are optional.
 
-## Browser userscripts (SoundCloud and YouTube)
+## Optional add-ons
 
-They let the panel control the page's own volume on YouTube, YouTube Music and SoundCloud, and open SoundCloud track, artist and album pages without stopping the music.
+### SoundCloud and YouTube
 
-1. Install Violentmonkey: [Firefox](https://addons.mozilla.org/firefox/addon/violentmonkey/) or [other browsers](https://violentmonkey.github.io/get-it/).
-2. Start `music-viz` and leave it running.
+These browser scripts let the panel control the volume on YouTube, YouTube Music and SoundCloud pages. On SoundCloud, they also open track, artist and album pages without stopping the music.
+
+1. Install Violentmonkey for [Firefox](https://addons.mozilla.org/firefox/addon/violentmonkey/) or [another browser](https://violentmonkey.github.io/get-it/).
+2. Start `music-viz` and leave it running. It serves the scripts from your own computer.
 3. Open each link and click **Install**:
-   - <http://127.0.0.1:8974/page-volume.user.js> (volume)
-   - <http://127.0.0.1:8974/soundcloud-nav.user.js> (SoundCloud links and ad detection)
-4. Reload any open YouTube and SoundCloud tabs. If Violentmonkey asks whether to allow requests to `127.0.0.1`, allow it.
+   - [Page volume](http://127.0.0.1:8974/page-volume.user.js)
+   - [SoundCloud links and ad detection](http://127.0.0.1:8974/soundcloud-nav.user.js)
+4. Reload any open YouTube and SoundCloud tabs. If Violentmonkey asks to allow requests to `127.0.0.1`, allow them.
 
-These links come from the panel's own relay on your computer, so they only work while it is running.
+### Spotify
 
-## Spicetify (Spotify)
+Normally, clicking a Spotify track, artist or album opens your browser. With [Spicetify](https://spicetify.app/), it opens in the Spotify app and your music keeps playing.
 
-Without it, clicking a Spotify track, artist or album opens your browser. With it, the page opens in the Spotify app and playback carries on.
+**1. Install Spicetify** from the AUR:
 
-1. Install Spicetify (AUR):
+```sh
+yay -S spicetify-cli
+```
 
-   ```sh
-   yay -S spicetify-cli
-   ```
+**2. Let it edit Spotify.** Use the commands for your version.
 
-2. Let Spicetify edit Spotify.
+Spotify from the AUR:
 
-   **Spotify from the AUR:**
+```sh
+sudo chmod a+wr /opt/spotify
+sudo chmod a+wr /opt/spotify/Apps -R
+```
 
-   ```sh
-   sudo chmod a+wr /opt/spotify
-   sudo chmod a+wr /opt/spotify/Apps -R
-   ```
+Spotify from Flatpak (system install):
 
-   **Spotify from Flatpak (system install):**
+```sh
+SPOTIFY=/var/lib/flatpak/app/com.spotify.Client/x86_64/stable/active/files/extra/share/spotify
+spicetify config spotify_path "$SPOTIFY"
+spicetify config prefs_path "$HOME/.var/app/com.spotify.Client/config/spotify/prefs"
+sudo chmod a+wr "$SPOTIFY"
+sudo chmod a+wr -R "$SPOTIFY/Apps"
+```
 
-   ```sh
-   SPOTIFY=/var/lib/flatpak/app/com.spotify.Client/x86_64/stable/active/files/extra/share/spotify
-   spicetify config spotify_path "$SPOTIFY"
-   spicetify config prefs_path "$HOME/.var/app/com.spotify.Client/config/spotify/prefs"
-   sudo chmod a+wr "$SPOTIFY"
-   sudo chmod a+wr -R "$SPOTIFY/Apps"
-   ```
+**3. Add the extension.** Open Spotify, log in once and close it. Then run:
 
-3. Open Spotify and log in once, close it, then add the extension:
+```sh
+mkdir -p ~/.config/spicetify/Extensions
+cp /usr/share/music-viz/musicviz-nav.js ~/.config/spicetify/Extensions/
+spicetify config extensions musicviz-nav.js
+spicetify backup apply
+```
 
-   ```sh
-   mkdir -p ~/.config/spicetify/Extensions
-   cp /usr/share/music-viz/musicviz-nav.js ~/.config/spicetify/Extensions/
-   spicetify config extensions musicviz-nav.js
-   spicetify backup apply
-   ```
-
-Already use Spicetify? Run `spicetify apply` instead of `spicetify backup apply`. After a Spotify update, run `spicetify backup apply` again. See the [Spicetify docs](https://spicetify.app/docs/getting-started) for other setups.
+If you already use Spicetify, finish with `spicetify apply` instead. After a Spotify update, run `spicetify backup apply` again. For other setups, see the [Spicetify docs](https://spicetify.app/docs/getting-started).
 
 ## Customize
+
+Copy the example config, edit it and restart `music-viz`:
 
 ```sh
 mkdir -p ~/.config/music-viz
 cp /usr/share/music-viz/config.example ~/.config/music-viz/config
 ```
 
-Edit that file, then restart `music-viz`. Package updates don't touch it.
+| Setting | Default | What it changes |
+|---|---|---|
+| `width`, `height` | `1008`, `490` | Window size in pixels |
+| `font`, `font_size` | `FiraCode Nerd Font`, `12` | Text |
+| `opacity` | `0.6` | Background opacity, from 0 to 1 |
+| `background` | `#202020` | Background color |
+| `main_color` | `#ff5ef1` | Title, progress bar and volume bar |
+| `accent_color` | `#5ef1ff` | Artist and buttons |
+| `dim_color` | `#78788c` | Other text |
+| `bar_colors` | Six colors | Visualizer, from bottom to top |
 
-| Setting | Default |
-|---|---|
-| `width`, `height` | `1008`, `490` (pixels) |
-| `font`, `font_size` | `FiraCode Nerd Font`, `12` |
-| `opacity` | `0.6` (0 to 1) |
-| `background` | `#202020` |
-| `main_color` | `#ff5ef1` (title and bars) |
-| `accent_color` | `#5ef1ff` (artist and buttons) |
-| `dim_color` | `#78788c` (other text) |
-| `bar_colors` | six colors, bottom of the visualizer to the top |
+Invalid values are reported in the terminal and replaced by the default. Package updates leave your config alone.
 
-An invalid value is reported in the terminal and the default is used.
+## Pin it to your desktop
 
-## Pin it to the desktop
-
-By default it opens as a normal window that you can move and resize. On KDE Plasma, pin it to a corner of your primary screen:
+The panel opens as a normal window. On Plasma, you can pin it to a corner of your primary screen:
 
 ```sh
-music-viz --pin bottom-right   # or top-left, top-right, bottom-left
+music-viz --pin bottom-right    # or bottom-left, top-left, top-right
 music-viz --unpin
 ```
 
-Pinned means fixed in place, below other windows, on all desktops, with no titlebar or taskbar entry. It uses `width` and `height` from your config; run `--pin` again after changing them. Your previous window rules are saved as `~/.config/kwinrulesrc.bak-music-viz`. If it doesn't take effect, log out and back in. For any other position, edit the rule in System Settings > Window Management > Window Rules.
+A pinned panel stays below other windows, shows on every desktop, and has no titlebar or taskbar entry.
 
-On other desktops, use your window manager's own rules with the window class / app ID `pinned-music`.
+- **Changed the size in your config?** Run `--pin` again.
+- **Nothing happened?** Log out and back in.
+- **Want another position?** Edit the rule in **System Settings > Window Management > Window Rules**.
+- **Need your old rules?** They're saved in `~/.config/kwinrulesrc.bak-music-viz`, as they were before the latest change.
+
+On other desktops, use your window manager's own rules with the window class or app ID `pinned-music`.
 
 ## Controls
 
-| Where | What it does |
+| Click or drag | Result |
 |---|---|
-| Title, artist, album, source | Click to open the page, or jump to the playing app |
-| Previous, play/pause, next | Click |
-| Progress bar | Click or drag to seek |
-| Volume bar | Click, drag or scroll (1% per notch) |
+| Title, artist, album or source | Opens the page or jumps to the playing app |
+| Previous, play/pause, next | Controls playback |
+| Progress bar | Seeks, by click or drag |
+| Volume bar | Changes volume, by click, drag or scroll (1% per notch) |
 
 ## Troubleshooting
 
-- **Boxes instead of icons:** install a Nerd Font, such as `ttf-firacode-nerd`.
-- **Clicking a title doesn't raise the window:** that needs KDE Plasma and `qt6-tools`.
-- **Nothing happens on click:** look in `~/.cache/music-viz/click.log` and `mouse.log`.
-- **Visualizer is flat:** it listens to the default output, so make sure sound is playing there.
-- **Spotify links open the browser:** check that the Spicetify extension is applied and `music-viz` is running.
-
-## What's in here
-
-| File | Purpose |
+| Problem | Try this |
 |---|---|
-| `music-viz` | Reads the config, starts the relay and the kitty window |
-| `pin.py` | `--pin` and `--unpin` |
-| `cava-loop.sh` | Keeps the visualizer running |
-| `config.example` | Settings and their defaults |
-| `nowplaying.sh` | Draws the panel |
-| `panel-mouse.py` | Mouse clicks, drags and scrolling |
-| `musicviz-url.sh`, `focus-app.sh`, `spotify-open.sh` | Act on clicked links |
-| `volume.sh` | Reads and sets volume |
-| `make-record.sh`, `make-volbar.py` | Draw the record and volume bar |
-| `uploader.sh` | Looks up YouTube and SoundCloud pages |
-| `spotify-nav-server.py` | Relay on `127.0.0.1:8974` for the add-ons |
-| `*.user.js`, `musicviz-nav.js` | Browser userscripts and Spicetify extension |
+| Boxes instead of icons | Install a Nerd Font, such as `ttf-firacode-nerd` |
+| The visualizer is flat | Check that sound is playing on your default output |
+| Clicking doesn't raise the app | This needs KDE Plasma and `qt6-tools` |
+| Clicking does nothing | Look in `~/.cache/music-viz/click.log` and `mouse.log` |
+| Spotify links open the browser | Check that the Spicetify extension is applied and `music-viz` is running |
 
 ## Privacy
 
-The relay only listens on `127.0.0.1`. To find links and covers, the panel contacts Spotify, SoundCloud and YouTube about the track that's playing. Nothing else is sent.
+The relay for the add-ons only accepts connections from your own computer (`127.0.0.1:8974`). To find links and cover art, the panel contacts Spotify, SoundCloud, YouTube and the servers hosting the art, which can reveal what you're playing.
+
+## For developers
+
+| File | Purpose |
+|---|---|
+| `music-viz` | Launcher: reads the config, then starts the relay and kitty |
+| `nowplaying.sh` | Draws the panel |
+| `panel-mouse.py` | Handles clicks, drags and scrolling |
+| `musicviz-url.sh`, `focus-app.sh`, `spotify-open.sh` | Act on clicked links |
+| `volume.sh` | Reads and sets the volume |
+| `make-record.sh`, `make-volbar.py` | Draw the record and the volume bar |
+| `uploader.sh` | Looks up YouTube and SoundCloud pages |
+| `spotify-nav-server.py` | Relay between the panel and the add-ons |
+| `*.user.js`, `musicviz-nav.js` | Browser scripts and Spicetify extension |
+| `cava-loop.sh`, `cava.conf` | Visualizer |
+| `pin.py` | `--pin` and `--unpin` |
+| `config.example` | Settings and their defaults |
 
 ## License
 

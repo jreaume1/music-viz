@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Adds or removes the KWin window rule that pins the panel (KDE Plasma only).
-  pin.py pin <corner> <width> <height>  |  pin.py unpin"""
+  pin.py pin <corner> <width> <height>  |  pin.py unpin
+Written for Plasma 6.8 with one screen at 100% scale. Unknown: older Plasma versions, scaled
+displays and multiple monitors (see Compatibility in the README)."""
 import json, os, re, shutil, subprocess, sys
 CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
 NAME = "music-viz"                                  # our group in kwinrulesrc
