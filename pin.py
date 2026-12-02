@@ -141,10 +141,10 @@ def main(args):
         rule = {"Description": "music-viz (made by music-viz --pin)", "wmclass": WINDOW, "wmclassmatch": 1,
                 "wmclasscomplete": "false", "types": 1, "position": f"{x},{y}", "size": f"{w},{h}", "desktops": ""}
         for k, v in (("above", "false"), ("below", "true"), ("minimize", "false"), ("skippager", "true"),
-                     ("skipswitcher", "true"), ("skiptaskbar", "true"), ("acceptfocus", "false"), ("decorationpolicy", "none")):
+                     ("skipswitcher", "true"), ("skiptaskbar", "true"), ("fsplevel", "4"), ("decorationpolicy", "none")):
             rule[k] = v
         for k in ("position", "size", "desktops", "above", "below", "minimize", "skippager", "skipswitcher",
-                  "skiptaskbar", "acceptfocus", "decorationpolicy"): rule[k + "rule"] = 2      # 2 = force
+                  "skiptaskbar", "fsplevel", "decorationpolicy"): rule[k + "rule"] = 2      # 2 = force
         groups.append([f"[{NAME}]", [f"{k}={v}" for k, v in rule.items()]])
     save(groups); reload(); mark(False)
     if args[0] == "unpin": time.sleep(0.3); script(NORMAL)           # a running panel keeps what the rule gave it
