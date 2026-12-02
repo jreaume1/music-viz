@@ -4,7 +4,7 @@
 set -euo pipefail
 url=$1; out=$2; mkdir -p "$out"; cd "$out"
 case $url in
-  file://*) cp "${url#file://}" cover.src ;;
+  file://*) cp "$(python3 -Ic 'import sys,urllib.parse;print(urllib.parse.unquote(sys.argv[1][7:]))' "$url")" cover.src ;;
   http*)    curl -fsSL --max-time 10 -o cover.src "$url" ;;
   *)        magick -size 300x300 gradient:'#bd5eff-#5ef1ff' cover.src.png && mv cover.src.png cover.src ;;
 esac
