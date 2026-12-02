@@ -8,6 +8,7 @@
 
 - **Follows your music.** Works with MPRIS players such as Spotify, Firefox, Chromium, Elisa and VLC, including SoundCloud and YouTube in the browser.
 - **Spins a record** made from the cover art, and stops it when you pause.
+- **Scratches like a turntable.** Grab the record and turn it: the song plays at the speed of your hand, forwards or backwards, and carries on from where you let go.
 - **Gives you controls:** previous, play/pause, next, a seek bar and a volume slider.
 - **Takes you there:** click the title, artist, album or source to open its page or jump to the app that's playing.
 - **Reads local files,** including their tags and embedded covers.
@@ -49,6 +50,7 @@ It was developed on one computer:
 - **Scaled displays** (anything other than 100%). `--pin` may choose the wrong position or size.
 - **Multiple monitors.** `--pin` uses the primary screen, and there's no option to choose another.
 - **Other desktops,** such as GNOME, Hyprland and Sway.
+- **Scratching on plain PulseAudio.** It was made on PipeWire, and has had its scripted checks mostly on Spotify.
 - **The Arch package.** It hasn't been built or run on Arch by the author.
 
 The panel was developed and used on this computer, but `--pin` and the config file are newer: they've only been checked with a copy of the window rules and a stand-in for kitty. If you try any of this, please [open an issue](https://github.com/jreaume1/music-viz/issues) and say how it went.
@@ -167,12 +169,26 @@ On other desktops, use your window manager's own rules with the window class or 
 
 ## Controls
 
-| Click or drag | Result |
-|---|---|
-| Title, artist, album or source | Opens the page or jumps to the playing app |
-| Previous, play/pause, next | Controls playback |
-| Progress bar | Seeks, by click or drag |
-| Volume bar | Changes volume, by click, drag or scroll (1% per notch) |
+| Where | Click or drag | Scroll | Shift + scroll |
+|---|---|---|---|
+| Record | Drag to scratch | 1/8 turn | 5/8 turn |
+| Progress bar | Seek | 2 seconds | 10 seconds |
+| Volume bar | Change the volume | 1% | 5% |
+| Title, artist, album, source | Click to open the page or jump to the playing app | | |
+| Previous, play/pause, next | Click to control playback | | |
+
+Scrolling up goes forward or louder.
+
+### Scratching
+
+Grabbing the record stops the music. Turning it plays the song at your hand's speed, and letting go spins it back up. One turn is 1.8 seconds of music, as on a 33 1/3 rpm record.
+
+Players can't play backwards or at other speeds, so the panel plays back audio it heard from them. That has limits:
+
+- **Backwards:** real audio for what you've heard of the song since you last skipped around in it, up to 90 seconds. Further back, nearby audio is mirrored.
+- **Forwards,** past where you grabbed it: mirrored audio for streams, because the rest hasn't arrived yet. Local files use the real audio.
+- **Browsers** may land up to a second off.
+- **Ads,** and anything else that can't seek, can't be scratched.
 
 ## Troubleshooting
 
@@ -186,6 +202,8 @@ On other desktops, use your window manager's own rules with the window class or 
 
 ## Privacy
 
+While music plays, the panel keeps up to about 90 seconds of the playing app's audio in memory, for scratching. It records only that app's stream, is set not to switch to another source such as a microphone, and never saves the audio to disk.
+
 The relay for the add-ons only accepts connections from your own computer (`127.0.0.1:8974`). To find links and cover art, the panel contacts Spotify, SoundCloud, YouTube and the servers hosting the art, which can reveal what you're playing.
 
 ## For developers
@@ -197,7 +215,8 @@ The relay for the add-ons only accepts connections from your own computer (`127.
 | `panel-mouse.py` | Handles clicks, drags and scrolling |
 | `musicviz-url.sh`, `focus-app.sh`, `spotify-open.sh` | Act on clicked links |
 | `volume.sh` | Reads and sets the volume |
-| `make-record.sh`, `make-volbar.py` | Draw the record and the volume bar |
+| `scratch.py` | Turntable: keeps recent audio and plays it at the record's speed |
+| `make-record.sh`, `make-volbar.py`, `make-seekbar.py` | Draw the record and the bars |
 | `uploader.sh` | Looks up YouTube and SoundCloud pages |
 | `spotify-nav-server.py` | Relay between the panel and the add-ons |
 | `*.user.js`, `musicviz-nav.js` | Browser scripts and Spicetify extension |

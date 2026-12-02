@@ -42,9 +42,10 @@ esac
 
 rgb() { printf '%d;%d;%d' "0x${1:1:2}" "0x${1:3:2}" "0x${1:5:2}"; }   # #rrggbb -> r;g;b
 mkdir -p "$cache"
-export MUSICVIZ_MAIN MUSICVIZ_ACCENT MUSICVIZ_DIM MUSICVIZ_VOLBAR MUSICVIZ_CAVA
+export MUSICVIZ_MAIN MUSICVIZ_ACCENT MUSICVIZ_DIM MUSICVIZ_VOLBAR MUSICVIZ_SEEKBAR MUSICVIZ_CAVA
 MUSICVIZ_MAIN=$(rgb "${c[main_color]}") MUSICVIZ_ACCENT=$(rgb "${c[accent_color]}") MUSICVIZ_DIM=$(rgb "${c[dim_color]}")
-MUSICVIZ_VOLBAR=$cache/volbar-${c[main_color]:1}-${c[dim_color]:1}   # pictures of the bar, per color pair
+MUSICVIZ_VOLBAR=$cache/volbar-${c[main_color]:1}-${c[dim_color]:1}   # pictures of the bars, per color pair
+MUSICVIZ_SEEKBAR=$cache/seekbar-${c[main_color]:1}-${c[dim_color]:1}
 MUSICVIZ_CAVA=$cache/cava.conf
 read -ra bars <<< "${c[bar_colors]}"; edit=()
 for i in "${!bars[@]}"; do edit+=(-e "s/^gradient_color_$((i + 1)) = .*/gradient_color_$((i + 1)) = '${bars[i]}'/"); done

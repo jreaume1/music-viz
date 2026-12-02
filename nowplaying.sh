@@ -8,9 +8,10 @@ B=$'\e[1m'; R=$'\e[0m'
 PAUSE_IDLE=15      # seconds paused before the panel falls back to the "Nothing playing" view
 IMG_W=12; IMG_H=6; TX=$((IMG_W + 6))          # record box (cells) and text column
 printf '\e[?25l\e[2J'; trap 'printf "\e[?25h"; clear_img; clear_bar' EXIT
-REC_ID=7001 BAR_ID=7002                       # kitty image ids: the record and the volume bar (panel-mouse.py)
+REC_ID=7001 BAR_ID=7002 SEEK_ID=7003                       # kitty image ids: the record and the volume bar (panel-mouse.py)
 clear_img() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $REC_ID; }
 clear_bar() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $BAR_ID; }
+SEEKBAR=${MUSICVIZ_SEEKBAR:-$CACHE/seekbar}
 VOLBAR=${MUSICVIZ_VOLBAR:-$CACHE/volbar}; [[ -f $VOLBAR/100.png ]] || python3 "$DIR/make-volbar.py" "$VOLBAR" 2>/dev/null
 redraw=1; trap 'redraw=1' WINCH
 # mouse: panel-mouse.py drags the volume/progress bars and opens clicked links. It finds what is
@@ -20,7 +21,7 @@ mouse_pid=""
 mouse_on() { [[ -n $mouse_pid ]] && kill -0 "$mouse_pid" 2>/dev/null && return
   python3 "$DIR/panel-mouse.py" "$RUN" "$TX" </dev/tty 2>>"$CACHE/mouse.log" & mouse_pid=$!; }
 save() { [[ ${saved[$1]-} == "$2" ]] || { saved[$1]=$2; printf '%s' "$2" > "$RUN/$1"; }; }
-trap 'kill $mouse_pid 2>/dev/null; wait $mouse_pid 2>/dev/null; printf "\e[?1002l\e[?1006l\e[?25h"; clear_img; clear_bar' EXIT
+trap 'kill $mouse_pid 2>/dev/null; wait $mouse_pid 2>/dev/null; printf "\e[?1002l\e[?1016l\e[?25h"; clear_img; clear_bar; seek_on=1; clear_seek' EXIT
 shown=""                                        # what image is currently placed
 
 # OSC 8 hyperlink: clickable in kitty. $1=url $2=visible text
@@ -38,7 +39,7 @@ scroll() {
   else off=$((o - (x - 2 * P - o))); fi
   printf '%s' "${t:off:w}"
 }
-tick=0; last_title=""; paused_key=""; paused_since=0; est_key=""; est_ms=0; est_last=""; hold_key=""
+rec_since=0; tick=0; last_title=""; paused_key=""; paused_since=0; est_key=""; est_ms=0; est_last=""; hold_key=""
 fmt() { local s=${1%.*}; s=${s:-0}; printf '%d:%02d' $((s/60)) $((s%60)); }
 row() { [[ $1 == 7 && -e $RUN/drag-seek ]] && return; save "row$1" "$2"; printf '\e[%d;%dH\e[K%s' "$1" "$TX" "$2"; }   # print at row, text column
 # volume slot: the 16 cells under the record, level with the transport buttons ("" clears it)
@@ -47,6 +48,28 @@ volrow() { [[ -e $RUN/drag-vol ]] && return; save vol "$1"
   local pic; pic=$(clear_bar)
   [[ -n $2 ]] && pic=$'\e[7;3H\e_Ga=T,f=100,t=f,i='$BAR_ID',p=1,c=9,r=1,C=1,q=2;'$(printf '%s' "$VOLBAR/$2.png" | base64 -w0)$'\e\\'
   printf '\e[7;1H%16s\e[7;1H%s%s' "" "$1" "$pic"; }
+# progress bar picture (make-seekbar.py): draw_seek moves it on between the redraws of row 7
+seek_on=0; bar_hold=0; disp_key=""; disp_ms=0; disp_at=0
+clear_seek() { ((seek_on)) && printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $SEEK_ID; seek_on=0; }
+draw_seek() {
+  ((seek_on)) || return
+  # being dragged: leave it alone, and afterwards wait for a fresh position
+  [[ -e $RUN/drag-seek ]] && { bar_hold=1; return; }
+  ((bar_hold)) && return
+  local t=${EPOCHREALTIME/./} ms f W=$((bw * 10)); t=${t:0:-3}; ms=$disp_ms
+  [[ $st == Playing ]] && ms=$((ms + t - disp_at))
+  f=$((ms * W / (len / 1000))); ((f < 0)) && f=0; ((f > W)) && f=$W
+  printf '\e[7;%dH\e_Ga=T,f=100,t=f,i=%d,p=1,x=%d,y=0,w=%d,h=20,c=%d,r=1,C=1,q=2;%s\e\\' \
+    $((TX + 14)) $SEEK_ID $((W - f)) $W $bw "$seek_b64"
+}
+# the position shown: runs on its own, eased towards what the player says (some only report whole seconds)
+track_seek() {   # $1 = position in ms, measured at $pos_at
+  local want=$(($1)) got; [[ $st == Playing ]] && want=$((want + now - pos_at))
+  got=$disp_ms; [[ $disp_st == Playing ]] && got=$((got + now - disp_at))
+  if [[ $disp_key != "$p|$title" ]] || ((want - got > 1500 || got - want > 1500)); then got=$want
+  elif [[ $st == Playing ]]; then got=$((got + (want - got) / 8)); fi
+  disp_key="$p|$title"; disp_ms=$got; disp_at=$now; disp_st=$st
+}
 pick_player() {   # playing first, else first paused; stopped players are skipped
   local p s paused=""
   for p in $(playerctl -l 2>/dev/null); do
@@ -58,11 +81,12 @@ pick_player() {   # playing first, else first paused; stopped players are skippe
 }
 # not `icat --clear`/auto-detect: those ask the terminal, and panel-mouse.py reads the replies
 place() { # $1 = image file or "" to clear
+  [[ -e $RUN/drag-rec ]] && { shown="__force__"; return; }      # record in hand (panel-mouse.py draws it)
   [[ $1 == "$shown" && $redraw == 0 ]] && return
   clear_img
   [[ -n $1 && -f $1 ]] && kitten icat --stdin=no --transfer-mode=file --image-id $REC_ID --align left --place ${IMG_W}x${IMG_H}@2x0 "$1" 2>/dev/null
-  printf '\e[?1002h\e[?1006h'      # icat may switch mouse reporting off
-  shown=$1
+  printf '\e[?1002h\e[?1016h'      # icat may switch mouse reporting off
+  shown=$1; rec_since=$EPOCHREALTIME
 }
 
 # Last SoundCloud track, remembered across browser restarts (one field per line)
@@ -102,11 +126,12 @@ while :; do
 
   # paused (or stopped) for longer than PAUSE_IDLE -> show the idle view instead
   if [[ -n $p && -n $title ]]; then
-    if [[ $(playerctl -p "$p" status 2>/dev/null) == Playing ]]; then paused_key=""
+    if [[ -e $RUN/drag-rec || $(playerctl -p "$p" status 2>/dev/null) == Playing ]]; then paused_key=""
     elif [[ $paused_key != "$p|$title" ]]; then paused_key="$p|$title"; paused_since=$SECONDS
     elif ((SECONDS - paused_since >= PAUSE_IDLE)); then title=""; fi
   fi
   if [[ -z $p || -z $title ]]; then
+    save now ""; clear_seek
     sc_last_view && continue
     # idle: plain still record + friendly message + clickable list of open players
     idle=$CACHE/idle
@@ -184,7 +209,9 @@ while :; do
   fi
   shopt -u nocasematch
   len=$(playerctl -p "$p" metadata mpris:length 2>/dev/null)
+  [[ -e $RUN/drag-seek ]] && bar_hold=1 || bar_hold=0
   pos=$(playerctl -p "$p" position 2>/dev/null)
+  pos_at=${EPOCHREALTIME/./}; pos_at=${pos_at:0:-3}
   # Firefox can briefly report no length (e.g. while a video loads): keep the last one for this track
   if [[ $len =~ ^[0-9]+$ ]] && ((len > 0)); then len_key="$p|$title"; len_last=$len
   elif [[ "$p|$title" == "${len_key-}" ]]; then len=$len_last; fi
@@ -346,13 +373,14 @@ while :; do
   # and count elapsed time ourselves (pauses with the player, resets per track,
   # follows seeks made from this panel via $CACHE/seek-<player>)
   now=$EPOCHREALTIME; now=${now/./}; now=${now:0:-3}            # ms
+  pos_ms=0; [[ $pos =~ ^([0-9]+)([.]([0-9]+))?$ ]] && { pf=${BASH_REMATCH[3]}000; pos_ms=$((BASH_REMATCH[1] * 1000 + 10#${pf:0:3})); }
   if [[ -z $len || $len == 0 ]] && [[ $sname == SoundCloud && -n $sc_dur ]] && ((!generic)); then
     [[ "$title|$artist" != "$est_key" ]] && { est_key="$title|$artist"; est_ms=0; }
     [[ $st == Playing && -n $est_last ]] && est_ms=$((est_ms + now - est_last))
     if [[ -f $CACHE/seek-$p ]]; then read -r sp < "$CACHE/seek-$p"; rm -f "$CACHE/seek-$p"
       [[ $sp =~ ^[0-9]+$ ]] && est_ms=$((sp * 1000)); fi
     ((est_ms > sc_dur * 1000)) && est_ms=$((sc_dur * 1000))
-    len=$((sc_dur * 1000000)); pos=$((est_ms / 1000))
+    len=$((sc_dur * 1000000)); pos=$((est_ms / 1000)); pos_at=$now; pos_ms=$est_ms
   elif [[ -n $pos ]]; then
     # Firefox can keep advancing Position while Paused, so ignore clock-like drift then. A real
     # seek shows up as a jump. hold_known=0: only ever seen paused, so a drifting time is bogus.
@@ -370,9 +398,15 @@ while :; do
     fi
     if [[ $st != Playing && -f $CACHE/seek-$p ]]; then read -r sp < "$CACHE/seek-$p"; rm -f "$CACHE/seek-$p"
       [[ $sp =~ ^[0-9]+$ ]] && { hold_pos=$sp; hold_known=1; }; fi
+    [[ $hp != "$hold_pos" ]] && pos_ms=$((${hold_pos:-0} * 1000))
     hold_key=$hk; hold_raw=$hp; hold_at=$now; pos=$hold_pos
   fi
   est_last=$now
+  # for the turntable (scratch.py); the record's frames are cut out of its gif once
+  save now "$p"$'\n'"$st"$'\n'"${pos:-}"$'\n'"$lpath"$'\n'"$title"$'\n'"$rec"$'\n'"$rec_since"
+  if [[ -f $rec/spin.gif && ! -d $rec/frames ]]; then
+    mkdir -p "$rec/frames"; ( magick "$rec/spin.gif" -coalesce "$rec/frames/%02d.png" 2>/dev/null ) &
+  fi
   # transport buttons + clickable (seekable) progress bar
   O=$'\e]8;;' E=$'\e\\' X=$'\e]8;;\e\\'
   [[ $st == Playing ]] && pp=$'\uf04c' || pp=$'\uf04b'
@@ -392,18 +426,24 @@ while :; do
     [[ -n $pos ]] && t="$(fmt "$poss") / $(fmt "$lens")" || t="-:-- / $(fmt "$lens")"
     bw=$((w - ${#t} - 3 - 12)); ((bw < 5)) && bw=5
     fill=$((poss * bw / lens)); ((fill > bw)) && fill=$bw
+    if [[ ! -f $SEEKBAR/$bw.png ]]; then python3 "$DIR/make-seekbar.py" "$bw" "$SEEKBAR" 2>/dev/null; fi
+    if [[ -f $SEEKBAR/$bw.png ]]; then
+      seek_on=1; seek_b64=$(printf '%s' "$SEEKBAR/$bw.png" | base64 -w0); track_seek "$pos_ms"
+    else clear_seek; fi
     bar="$M"
     for ((i = 0; i < bw; i++)); do
       ((i == fill)) && bar+="$D"
       ((i < fill)) && ch='━' || ch='─'
+      ((seek_on)) && ch=' '
       if [[ $can_seek == false ]]; then bar+="$ch"
       else bar+="${O}musicviz://seek/$p?pos=$(( (2 * i + 1) * lens / (2 * bw) ))&len=$lens${E}${ch}${X}"; fi
     done
-    row 7 "${controls}   ${bar}${R}  ${D}${t}${R}"
-  elif ((ad)); then row 7 "${controls}"
+    row 7 "${controls}   ${bar}${R}  ${D}${t}${R}"; draw_seek
+  elif ((ad)); then clear_seek; row 7 "${controls}"
   else   # no length known yet: keep the bar visible, just not clickable
+    clear_seek
     bw=$((w - 11 - 3 - 12)); ((bw < 5)) && bw=5
     row 7 "${controls}   ${D}$(printf '─%.0s' $(seq 1 $bw))  -:-- / -:--${R}"
   fi
-  for k in 1 2 3; do sleep 0.25; tick=$((tick + 1)); draw_info; done; sleep 0.25; tick=$((tick + 1))
+  for k in 1 2 3; do sleep 0.25; tick=$((tick + 1)); draw_info; draw_seek; done; sleep 0.25; tick=$((tick + 1))
 done

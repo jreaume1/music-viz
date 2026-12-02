@@ -3,13 +3,20 @@
 nowplaying.sh saves every row it draws in <rundir>/row<N> (and the volume slot in
 <rundir>/vol); the links in them say what each cell does:
   - dragging the volume bar changes the volume live; scrolling over it, by STEP % per notch
-  - dragging the progress bar moves the knob, and seeks once on release
+  - dragging or scrolling the progress bar moves the knob, and seeks once on release
+  - turning or scrolling the record scratches it (scratch.py)
+  - with Shift, scrolling goes FAST times as far
   - any other link is opened when clicked, as kitty used to do"""
-import base64, os, re, select, subprocess, sys, termios, threading, time, unicodedata, urllib.parse, urllib.request
+import base64, fcntl, math, os, re, select, struct, subprocess, sys, termios, threading, time, unicodedata, urllib.parse, urllib.request
+import scratch
 RUN, TX = sys.argv[1], int(sys.argv[2])           # state dir, text column
 STEP = 1           # volume change per wheel notch, in %
+SEEK = 2           # seconds per notch on the progress bar
+SPIN = 1 / 8       # turns of the record per notch
+FAST = 5           # times as much with Shift
 VOL_W = 16         # width of the volume slot (volrow in nowplaying.sh)
 SETTLE = 0.6       # seconds without a notch before nowplaying.sh gets the volume bar back
+SETTLED = 0.4      # the same for the progress bar and the record, which then seek
 KEEP = 3.0         # seconds a volume we set is trusted over the drawn one (redraws take a moment)
 HERE = os.path.dirname(os.path.abspath(__file__))
 OPENER = os.environ.get("MUSICVIZ_OPENER", os.path.join(HERE, "musicviz-url.sh"))
@@ -17,6 +24,7 @@ VOLUME = os.environ.get("MUSICVIZ_VOLUME", os.path.join(HERE, "volume.sh"))
 RELAY = os.environ.get("MUSICVIZ_RELAY", "http://127.0.0.1:8974")
 SPOTIFY = os.environ.get("MUSICVIZ_SPOTIFY", os.path.join(HERE, "spotify-open.sh"))
 VOLBAR = os.environ.get("MUSICVIZ_VOLBAR") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "music-viz", "volbar")
+SEEKBAR = os.environ.get("MUSICVIZ_SEEKBAR") or os.path.join(os.path.dirname(VOLBAR), "seekbar")
 M, D = (f"\x1b[38;2;{os.environ.get(k) or v}m" for k, v in (("MUSICVIZ_MAIN", "255;94;241"), ("MUSICVIZ_DIM", "120;120;140")))
 R = "\x1b[0m"
 TOKEN = re.compile(r"\x1b\]8;;(.*?)\x1b\\|\x1b\[[0-9;?]*[A-Za-z]|(.)", re.S)
@@ -133,12 +141,20 @@ class Bar:
     def draw(self, knob, tail):
         n = self.b - self.a + 1
         os.write(tty, f"\x1b[7;{self.a}H{M}{'━' * knob}●{D}{'─' * (n - knob - 1)}{R}{tail}".encode())
-    def move(self, x):                                    # drag to column x
+    def position(self, sec, total):
+        """Draws the progress bar at sec seconds, to the pixel if nowplaying.sh made the pictures."""
+        n = self.b - self.a + 1; part = max(0.0, min(1.0, sec / total)) if total else 0.0; s = int(sec)
+        f = lambda s: f"{s // 60}:{s % 60:02d}"
+        tail = f"  {D}{f(s)} / {f(total)}{R}\x1b[K"; pic = os.path.join(SEEKBAR, f"{n}-knob.png")
+        if not os.path.exists(pic): return self.draw(min(n - 1, int(part * n)), tail)
+        w = n * 10; x = w - min(w - 5, max(5, round(part * w)))      # the knob stays whole at both ends
+        os.write(tty, (f"\x1b[7;{self.a}H\x1b_Ga=T,f=100,t=f,i=7003,p=1,x={x},y=0,w={w},h=20,c={n},r=1,C=1,q=2;"
+                       f"{base64.b64encode(pic.encode()).decode()}\x1b\\\x1b[7;{self.b + 1}H{tail}").encode())
+    def move(self, x, px, cell):                          # drag to column x, pixel px
         n = self.b - self.a + 1; i = max(0, min(n - 1, x - self.a))
         if self.kind == "vol": return self.volume(i * 100 // max(1, n - 1))
-        total = int(param(self.url, "len") or 0); self.val = (2 * i + 1) * total // (2 * n)
-        f = lambda s: f"{s // 60}:{s % 60:02d}"
-        self.draw(i, f"  {D}{f(self.val)} / {f(total)}{R}\x1b[K")
+        total = int(param(self.url, "len") or 0); part = (px / cell[0] - (self.a - 1)) / n
+        self.val = int(max(0.0, min(1.0, part)) * max(0, total - 1)); self.position(self.val if not 0 <= part <= 1 else part * total, total)
     def drop(self):                                       # end of a drag
         if self.kind == "seek": self.send("pos")
         self.release()
@@ -149,7 +165,7 @@ class Bar:
         self.mine = (self.whose(self.url), val, time.monotonic()); self.send("pct")
     @staticmethod
     def whose(url): return re.sub(r"[?&](pct|cur)=[^&]*", "", url)
-    def scroll(self, bar, up):
+    def scroll(self, bar, up, step):
         """One wheel notch. bar: the drawn bar for the first notch of a scroll, None for the next ones."""
         if bar:
             who, val, when = self.mine; cur = param(bar[3], "cur")
@@ -157,54 +173,160 @@ class Bar:
             elif cur.isdigit(): cur = int(cur)
             else: return False
         else: cur = self.val
-        new = cur + STEP if up else cur - STEP
+        new = cur + step if up else cur - step
         new = max(0, min(100, new))
         if (up and cur >= 100) or new == cur: return not bar      # at the end: nothing to do
         if bar: self.hold(bar)
         self.volume(new); return True
 
+def cellsize():
+    """Pixel size of a cell; the mouse is reported in pixels."""
+    rows, cols, w, h = struct.unpack("HHHH", fcntl.ioctl(tty, termios.TIOCGWINSZ, b"\0" * 8))
+    return (w / cols, h / rows) if w and h else (10.0, 20.0)
+
+class Record:
+    """The record in the hand. Drawn by nowplaying.sh in the 12x6 cells from column 3, row 1 on."""
+    COL, ROW, W, H = 3, 1, 12, 6
+    def __init__(self, deck):
+        self.deck, self.flag, self.n = deck, os.path.join(RUN, "drag-rec"), 0
+        self.left = None                                  # picture still there from the last time
+    def polar(self, px, py, cell):
+        x = px - (self.COL - 1 + self.W / 2) * cell[0]; y = py - (self.ROW - 1 + self.H / 2) * cell[1]
+        return math.atan2(y, x), math.hypot(x, y)
+    def on(self, px, py, cell): return self.polar(px, py, cell)[1] <= self.H / 2 * cell[1]
+    def grab(self, px, py, cell):
+        bar = next((b for b in (bar_at(m, x) for m in (load(7),) for x in m) if b and b[0] == "seek"), None)
+        now = self.deck.now()                             # no progress bar: an ad, nothing playing, can't seek
+        if not bar or not now or not self.deck.grab(int(param(bar[3], "len") or 0)): return False
+        open(self.flag, "w").close(); self.n += 1
+        self.bar = bars["seek"]; self.bar.hold(bar); self.total = self.deck.length
+        self.angle = self.polar(px, py, cell)[0]; self.turned = 0.0
+        d = os.path.join(now[5], "frames")
+        try: self.frames = sorted(os.path.join(d, f) for f in os.listdir(d) if f.endswith(".png"))
+        except OSError: self.frames = []
+        if len(self.frames) != 36: self.frames = []
+        try: self.start = (time.time() - float(now[6])) / 1.8 % 1 if now[1] == "Playing" else 0.0
+        except ValueError: self.start = 0.0
+        self.shown = None; self.draw(); return True
+    def take(self, px, py, cell):                         # from the wheel into the hand
+        self.angle = self.polar(px, py, cell)[0]; self.deck.tau = scratch.TAU
+    def spin(self, rev):                                  # wheel notch
+        self.deck.tau = scratch.GLIDE; self.deck.turn(rev); self.follow()
+    def follow(self):                                     # draws where the sound is
+        pos = self.deck.heard(); self.turned = (pos - self.deck.pos0) / scratch.TURN; self.draw()
+        if self.total > 0: self.bar.position(max(0.0, pos), self.total)
+    def move(self, px, py, cell):
+        a, r = self.polar(px, py, cell)
+        if r < 8: return                                  # at the spindle the angle means nothing
+        d = (a - self.angle + math.pi) % (2 * math.pi) - math.pi; self.angle = a
+        pos = self.deck.turn(d / (2 * math.pi)); self.turned = (pos - self.deck.pos0) / scratch.TURN
+        self.draw()
+        if self.total > 0: self.bar.position(pos, self.total)
+    def draw(self):
+        if not self.frames: return
+        i = int((self.start + self.turned) * 36) % 36
+        if i == self.shown: return
+        new, old = 7100 + i, self.shown
+        path = base64.b64encode(self.frames[i].encode()).decode()
+        s = f"\x1b[{self.ROW};{self.COL}H\x1b_Ga=T,f=100,t=f,i={new},p=1,c={self.W},r={self.H},C=1,q=2;{path}\x1b\\"
+        for k in (7001, 7100 + self.left if self.left is not None else 0) if old is None else (7100 + old,):
+            if k and k != new: s += f"\x1b_Ga=d,d=I,i={k},q=2\x1b\\"
+        self.left = None
+        os.write(tty, s.encode()); self.shown = i
+    def release(self):
+        self.deck.release(); threading.Thread(target=self.finish, args=(self.shown, self.n), daemon=True).start()
+    def finish(self, shown, n):                              # back to nowplaying.sh once the player is back
+        while self.deck.busy: time.sleep(0.02)
+        try: os.unlink(self.flag)
+        except OSError: pass
+        self.left = shown; self.bar.release()
+        time.sleep(1.2)                                   # until nowplaying.sh has drawn the spinning one
+        if shown is not None and self.n == n: self.left = None; os.write(tty, f"\x1b_Ga=d,d=I,i={7100 + shown},q=2\x1b\\".encode())
+
+bars = {}
+
 def main():
     old = termios.tcgetattr(tty); new = termios.tcgetattr(tty)
     new[3] &= ~(termios.ICANON | termios.ECHO); new[6][termios.VMIN] = 1; new[6][termios.VTIME] = 0
     termios.tcsetattr(tty, termios.TCSANOW, new)
-    os.write(tty, b"\x1b[?1002h\x1b[?1006h")      # report presses, drags, releases
+    os.write(tty, b"\x1b[?1002h\x1b[?1016h")      # report presses, drags, releases, in pixels
     buf, drag, pressed, until = b"", None, "", 0.0  # until: when the current scroll counts as over
-    bars = {k: Bar(k) for k in ("vol", "seek")}; vol = bars["vol"]
+    bars.update((k, Bar(k)) for k in ("vol", "seek")); vol = bars["vol"]
+    record, turning = Record(scratch.Deck(RUN)), False
+    seek, what = bars["seek"], ""                   # what: the thing being scrolled, "vol", "seek" or "rec"
+    def done():                                     # the scroll is over
+        nonlocal what, until
+        if what == "rec": record.release()
+        elif what == "seek": seek.drop()
+        elif what == "vol": vol.release()
+        what, until = "", 0.0
+    def notch(x, y, px, py, cell, up, n):           # n: 1, or FAST with Shift
+        nonlocal what, until
+        over = "rec" if record.on(px, py, cell) else "vol" if y == 7 and x <= VOL_W else "seek" if y == 7 else ""
+        if what and over != what: done()
+        sign = 1 if up else -1
+        if over == "vol":
+            bar = None if what else vol_bar()
+            if (what or bar) and vol.scroll(bar, up, STEP * n): what, until = over, time.monotonic() + SETTLE
+        elif over == "rec":
+            if not what and not record.grab(px, py, cell): return
+            what, until = over, time.monotonic() + SETTLED; record.spin(sign * SPIN * n)
+        elif over == "seek":
+            if not what:
+                bar = bar_at(load(7), x); now = record.deck.now()
+                if not bar or bar[0] != "seek" or not now or record.deck.busy: return
+                seek.hold(bar); seek.val = int(record.deck.where(now))
+            total = int(param(seek.url, "len") or 0)
+            what, until = over, time.monotonic() + SETTLED
+            seek.val = max(0, min(total - 1, seek.val + sign * SEEK * n)); seek.position(seek.val, total)
     try:
         while True:
-            if until and not select.select([tty], [], [], max(0, until - time.monotonic()))[0]:
-                vol.release(); until = 0.0
+            if until:
+                wait = max(0.0, until - time.monotonic())
+                if not select.select([tty], [], [], 0.016 if what == "rec" else wait)[0]:
+                    if what == "rec": record.follow()
+                    if time.monotonic() >= until and (what != "rec" or record.deck.still()): done()
+                    continue
             try: data = os.read(tty, 4096)
             except OSError: break
             if not data: break
             buf += data; last = 0
             for m in MOUSE.finditer(buf):
-                last = m.end(); b, x, y = (int(g) for g in m.groups()[:3]); up = m.group(4) == b"m"
+                last = m.end(); b, px, py = (int(g) for g in m.groups()[:3]); up = m.group(4) == b"m"
+                cell = cellsize(); x, y = int(px // cell[0]) + 1, int(py // cell[1]) + 1
                 if b & 64:                                 # wheel: 64 up, 65 down, 66/67 sideways
-                    if drag or b & 2 or y != 7 or x > VOL_W: continue
-                    bar = None if until else vol_bar()
-                    if (until or bar) and vol.scroll(bar, not b & 1): until = time.monotonic() + SETTLE
+                    if drag or turning or (b & 2 and not b & 4): continue
+                    notch(x, y, px, py, cell, not b & 1, FAST if b & 4 else 1)
                     continue
+                if b & 256: continue                       # mouse left the window
                 if b & 128 or b & 3: continue              # side, middle and right buttons
+                if turning:
+                    if up: record.release(); turning = False
+                    elif b & 32: record.move(px, py, cell)
+                    continue
+                if not up and not b & 32:
+                    if what == "rec" and record.on(px, py, cell): record.take(px, py, cell); what, until, turning = "", 0.0, True; continue
+                    if what: done()
+                    if record.on(px, py, cell) and record.grab(px, py, cell): turning = True; continue
                 if up:
-                    if drag: drag.move(x); drag.drop(); drag = None
+                    if drag: drag.move(x, px, cell); drag.drop(); drag = None
                     elif pressed and load(y).get(x) == pressed: launch(pressed)
                     pressed = ""
                 elif b & 32:
-                    if drag: drag.move(x)
+                    if drag: drag.move(x, px, cell)
                 else:
                     row = load(y); bar = bar_at(row, x)
                     if drag: drag.drop()
-                    if until: vol.release(); until = 0.0
                     drag, pressed = (bars[bar[0]], "") if bar else (None, row.get(x, ""))
-                    if drag: drag.hold(bar); drag.move(x)
+                    if drag: drag.hold(bar); drag.move(x, px, cell)
             buf = buf[last:][-64:]
     finally:
         try:
-            os.write(tty, b"\x1b[?1002l\x1b[?1006l")
+            os.write(tty, b"\x1b[?1002l\x1b[?1016l")
             termios.tcsetattr(tty, termios.TCSANOW, old)
         except (OSError, termios.error): pass      # terminal already closed
-        for k in ("vol", "seek"):
+        record.deck.release(); record.deck.stop()
+        for k in ("vol", "seek", "rec"):
             try: os.unlink(os.path.join(RUN, "drag-" + k))
             except OSError: pass
 
