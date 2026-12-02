@@ -1,6 +1,6 @@
 # music-viz
 
-**A now-playing panel for your Linux desktop.** Your album art spins on a vinyl record, the track info and controls are clickable, and a [cava](https://github.com/karlstav/cava) visualizer moves along underneath. It all runs inside a [kitty](https://sw.kovidgoyal.net/kitty/) terminal window called **Needle Drop**.
+**A now-playing panel for your Linux desktop.** Your album art spins on a vinyl record, the track info and controls are clickable, and a visualizer moves along underneath: [cava](https://github.com/karlstav/cava), or one of 16 others. It all runs inside a [kitty](https://sw.kovidgoyal.net/kitty/) terminal window called **Needle Drop**.
 
 ![The panel with nothing playing](screenshots/idle.png)
 
@@ -10,6 +10,7 @@
 - **Spins a record** made from the cover art, and stops it when you pause.
 - **Scratches like a turntable.** Grab the record and turn it: the song plays at the speed of your hand, forwards or backwards, and carries on from where you let go.
 - **Gives you controls:** previous, play/pause, next, a seek bar and a volume slider.
+- **Switches visualizers** with a click. See [Visualizers](#visualizers).
 - **Takes you there:** click the title, artist, album or source to open its page or jump to the app that's playing.
 - **Shows the playlist** you're playing from on Spotify, SoundCloud or YouTube, with a link to it. See [Playlists](#playlists).
 - **Remembers what played last.** Pausing keeps that app on the panel for 15 seconds, even if other players are paused too. Then it shows "Nothing playing".
@@ -28,7 +29,7 @@
 |---|---|
 | ![morning routine house mix pt.3 by gesus8 on YouTube](screenshots/youtube.png) | ![Unspoken Thoughts by Rad&Co in Elisa](screenshots/elisa.png) |
 
-These show the author's desktop, with the window at 1008x550 and the bars closer to the bottom edge than the package's default. The background is the wallpaper showing through. They were taken before the playlist line was added: the record is now a little larger, the controls sit one row lower, Plasma shows a pop-out icon at the top right, and YouTube has no empty album line.
+These show the author's desktop, with the window at 1008x550 and the bars closer to the bottom edge than the package's default. The background is the wallpaper showing through. They show an older layout. Now the text is centered in line with the buttons, with the record to its left. The progress bar runs across the panel with the time on its left and the length on its right, the volume is right of the buttons, and there's no record while nothing plays.
 
 ## Compatibility
 
@@ -55,6 +56,7 @@ It was developed on one computer:
 - **Other desktops,** such as GNOME, Hyprland and Sway.
 - **Clicking a playlist line.** Spotify, SoundCloud and YouTube playlists have all been detected while playing, but the links haven't been clicked.
 - **Scratching on plain PulseAudio.** It was made on PipeWire, and has had its scripted checks mostly on Spotify.
+- **The newest parts.** The current layout, the close icon and the visualizers other than cava have had little or no testing.
 - **The Arch package.** It hasn't been built or run on Arch by the author.
 
 The panel was developed and used on this computer, but some parts are newer. `--pin`, `--unpin` and popping out have been checked with a plain kitty window in a separate KWin 6.8 session, and the config file with a stand-in for kitty. If you try any of this, please [open an issue](https://github.com/jreaume1/music-viz/issues) and say how it went.
@@ -169,7 +171,7 @@ cp /usr/share/music-viz/config.example ~/.config/music-viz/config
 
 Invalid values are reported in the terminal and replaced by the default. Package updates leave your config alone.
 
-If the window is too short for the full layout, the record shrinks and the lowest text lines are left out, so the controls stay usable.
+If the window is too short for the full layout, the record shrinks and the lowest text lines are left out, so the controls stay usable. When it's about as big as the screen (150 columns or more, and 18 rows for the panel), the record goes above the text.
 
 ## Pin it to your desktop
 
@@ -198,6 +200,7 @@ On Plasma, the icon at the top right of the panel keeps it in view. It works whe
 | Normal window (how it starts) | Stays above other windows, on every desktop | Becomes an ordinary window again |
 | Pinned with `--pin` | Moves to the middle of the screen, above other windows, with a titlebar. You can move and resize it | Goes back to its corner, size and place below other windows |
 
+- **Fullscreen with nothing playing?** The app you open from the panel goes over it. The panel is above other windows again when you leave fullscreen.
 - **Panel covered?** Right-click music-viz in the application launcher and choose **Pop out / put back**, or run `music-viz --pop`.
 - **Closed it while popped out?** It's put back whenever it closes or starts.
 
@@ -211,6 +214,8 @@ On Plasma, the icon at the top right of the panel keeps it in view. It works whe
 | Title, artist, album, playlist, source | Click to open the page or jump to the playing app | | |
 | Previous, play/pause, next | Click to control playback | | |
 | Icon at the top right (Plasma) | Click to [pop the panel out](#pop-it-out) or put it back | | |
+| Cross at the top right (while pinned) | Click to close the panel | | |
+| Visualizer | Left click for the next one, right click for the one before | | |
 
 Scrolling up goes forward or louder. A title, artist, album or playlist that doesn't fit slides back and forth.
 
@@ -225,6 +230,17 @@ Players can't play backwards or at other speeds, so the panel plays back audio i
 - **Browsers** may land up to a second off.
 - **Ads,** and anything else that can't seek, can't be scratched.
 
+## Visualizers
+
+Click the visualizer to switch. The panel remembers your choice. After cava come:
+
+- **Spectrum:** linear, dB, left/right balance, spectrogram
+- **Waveform:** short, long, envelope
+- **Oscilloscope:** stereo (X/Y), vectorscope, polar, stereo polar
+- **Plots:** recurrence, Poincaré, delay embedding, histogram, Chladni plate
+
+These are live versions of the visualizers in [LSaO](https://github.com/aaronfbianchi/LSaO-visualizer) (Linear Spectrum and Oscilloscope Visualizer) by Aaron F. Bianchi, which can also export videos. They were written from its description and use none of its code, so they look different. They use `bar_colors`.
+
 ## Troubleshooting
 
 | Problem | Try this |
@@ -232,10 +248,13 @@ Players can't play backwards or at other speeds, so the panel plays back audio i
 | Boxes instead of icons | Install a Nerd Font, such as `ttf-firacode-nerd` |
 | The visualizer is flat | Check that sound is playing on your default output |
 | Clicking doesn't raise the app | This needs KDE Plasma and `qt6-tools` |
+| A visualizer drops back to cava | Look in `~/.cache/music-viz/visualizer.log` |
 | Clicking does nothing | Look in `~/.cache/music-viz/click.log` and `mouse.log` |
 | Spotify links open the browser | Check that the Spicetify extension is applied and `music-viz` is running |
 
 ## Privacy
+
+The visualizers other than cava keep the last second of what your default output plays in memory. They're set not to switch to another source such as a microphone, and never save it.
 
 While music plays, the panel keeps up to about 90 seconds of the playing app's audio in memory, for scratching. It records only that app's stream, is set not to switch to another source such as a microphone, and never saves the audio to disk.
 
@@ -255,7 +274,7 @@ The relay for the add-ons only accepts connections from your own computer (`127.
 | `uploader.sh` | Looks up YouTube and SoundCloud pages and playlist names |
 | `spotify-nav-server.py` | Relay between the panel and the add-ons |
 | `*.user.js`, `musicviz-nav.js` | Browser scripts and Spicetify extension |
-| `cava-loop.sh`, `cava.conf` | Visualizer |
+| `cava-loop.sh`, `cava.conf`, `visualizer.py` | Visualizers |
 | `pin.py` | `--pin`, `--unpin` and popping out |
 | `config.example` | Settings and their defaults |
 

@@ -10,7 +10,8 @@ nowplaying.sh saves every row it draws in <rundir>/row<N> (and the volume slot i
 import base64, fcntl, math, os, re, select, struct, subprocess, sys, termios, threading, time, unicodedata, urllib.parse, urllib.request
 import scratch
 RUN, TX = sys.argv[1], int(sys.argv[2])           # state dir, text column
-CTRL = 8           # row of the bars (see geom)
+CTRL = VOL = 8     # rows of the progress bar and the volume (see geom)
+CX, VX = TX, 1     # columns where they start
 STEP = 1           # volume change per wheel notch, in %
 SEEK = 2           # seconds per notch on the progress bar
 SPIN = 1 / 8       # turns of the record per notch
@@ -58,7 +59,7 @@ def cells(text, col):
 
 def load(row):
     out = {}
-    for name, col in ((f"row{row}", TX),) + ((("vol", 1),) if row == CTRL else ()):
+    for name, col in ((f"row{row}", CX if row in (CTRL, VOL) else TX),) + ((("vol", VX),) if row == VOL else ()):
         try: out.update(cells(open(os.path.join(RUN, name), encoding="utf-8").read(), col))
         except (OSError, UnicodeDecodeError): pass
     return out
@@ -78,7 +79,7 @@ def bar_at(m, x):
 
 def vol_bar():
     """The volume bar as drawn right now, like bar_at(), or None."""
-    try: m = cells(open(os.path.join(RUN, "vol"), encoding="utf-8").read(), 1)
+    try: m = cells(open(os.path.join(RUN, "vol"), encoding="utf-8").read(), VX)
     except (OSError, UnicodeDecodeError): return None
     return next((bar_at(m, x) for x in m if bar_at(m, x)), None)
 
@@ -145,16 +146,17 @@ class Bar:
         f = os.path.join(VOLBAR, f"{val}.png")
         if self.b - self.a != 8 or not os.path.exists(f): return False
         pic = f"\x1b_Ga=T,f=100,t=f,i=7002,p=1,c=9,r=1,C=1,q=2;{base64.b64encode(f.encode()).decode()}\x1b\\"
-        put(f"\x1b[{CTRL};{self.a}H{' ' * 9}\x1b[{CTRL};{self.a}H{pic}\x1b[{CTRL};{self.b + 1}H {D}{f'{val}%':<4}{R}".encode())
+        put(f"\x1b[{VOL};{self.a}H{' ' * 9}\x1b[{VOL};{self.a}H{pic}\x1b[{VOL};{self.b + 1}H {D}{f'{val}%':<4}{R}".encode())
         return True
     def draw(self, knob, tail):
         n = self.b - self.a + 1
-        put(f"\x1b[{CTRL};{self.a}H{M}{'━' * knob}●{D}{'─' * (n - knob - 1)}{R}{tail}".encode())
+        put(f"\x1b[{VOL if self.kind == 'vol' else CTRL};{self.a}H{M}{'━' * knob}●{D}{'─' * (n - knob - 1)}{R}{tail}".encode())
     def position(self, sec, total):
         """Draws the progress bar at sec seconds, to the pixel if nowplaying.sh made the pictures."""
         n = self.b - self.a + 1; part = max(0.0, min(1.0, sec / total)) if total else 0.0; s = int(sec)
         f = lambda s: f"{s // 60}:{s % 60:02d}"
-        tail = f"  {D}{f(s)} / {f(total)}{R}\x1b[K"; pic = os.path.join(SEEKBAR, f"{n}-knob.png")
+        t = f(total); e = f(s).rjust(len(t))                 # time left of the bar, length right of it
+        tail = f"  {D}{t}{R}\x1b[K\x1b[{CTRL};{self.a - 2 - len(e)}H{D}{e}{R}"; pic = os.path.join(SEEKBAR, f"{n}-knob.png")
         if not os.path.exists(pic): return self.draw(min(n - 1, int(part * n)), tail)
         w = n * 10; x = w - min(w - 5, max(5, round(part * w)))      # the knob stays whole at both ends
         put((f"\x1b[{CTRL};{self.a}H\x1b_Ga=T,f=100,t=f,i=7003,p=1,x={x},y=0,w={w},h=20,c={n},r=1,C=1,q=2;"
@@ -195,10 +197,11 @@ def cellsize():
 
 def geom():
     """Reads where things are: nowplaying.sh fits them to the height of the pane."""
-    global CTRL
-    try: c, w, h, x = (int(n) for n in open(os.path.join(RUN, "geom")).read().split())
+    global CTRL, VOL, TX, CX, VX
+    try: c, w, h, x, r, tx, cx, vx, v = (int(n) for n in open(os.path.join(RUN, "geom")).read().split())
     except (OSError, ValueError): return
-    CTRL, Record.W, Record.H, Record.COL = c, w, h, x + 1
+    CTRL, VOL, TX, CX, VX = c, v, tx, cx, vx
+    Record.W, Record.H, Record.COL, Record.ROW = w, h, x + 1, r
 
 class Record:
     """The record in the hand. Drawn by nowplaying.sh in the WxH cells from column COL, row ROW on."""
@@ -278,7 +281,7 @@ def main():
         what, until = "", 0.0
     def notch(x, y, px, py, cell, up, n):           # n: 1, or FAST with Shift
         nonlocal what, until
-        over = "rec" if record.on(px, py, cell) else "vol" if y == CTRL and x <= VOL_W else "seek" if y == CTRL else ""
+        over = "rec" if record.on(px, py, cell) else "vol" if y == VOL and VX <= x < VX + VOL_W else "seek" if y == CTRL else ""
         if what and over != what: done()
         sign = 1 if up else -1
         if over == "vol":

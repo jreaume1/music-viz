@@ -4,6 +4,7 @@
   pin.py toggle   pops the panel out, or puts it back:
                     pinned: the rule lets go of it, to move it around above everything; then it's pinned again
                     not pinned: an ordinary window, which is only kept above the others (no rule needed)
+  pin.py under    lets other windows over the panel while it's popped out; pin.py over ends that
   pin.py home     puts it back if it's popped out (whenever the panel starts or ends)
 Written for Plasma 6.8 with one screen at 100% scale. Unknown: older Plasma versions, scaled
 displays and multiple monitors (see Compatibility in the README)."""
@@ -78,6 +79,8 @@ def mark(popped):
         if popped: os.makedirs(os.path.dirname(POPPED), 0o700, exist_ok=True); open(POPPED, "w").close()
         else: os.unlink(POPPED)
     except OSError: pass
+    try: os.unlink(UNDER)
+    except OSError: pass
 
 # what popping out changes in the rule (1: leave alone, 2: force); the position and size stay in it
 HELD = {"positionrule": "2", "sizerule": "2", "decorationpolicyrule": "2", "below": "true", "above": "false"}
@@ -88,7 +91,9 @@ CENTER = """const s = workspace.clientArea(KWin.PlacementArea, w), g = w.frameGe
 
 NORMAL = "w.keepAbove = w.keepBelow = w.skipTaskbar = w.skipPager = w.skipSwitcher = w.onAllDesktops = w.noBorder = false;"
 
-def out(g): return "layer=popup" in g[1]            # only set by FREE, so a rule edited by hand is left alone
+UNDER = os.path.join(os.path.dirname(POPPED), "under")      # other windows may cover it (see layer)
+
+def out(g): return "layer=popup" in g[1] or "layer=normal" in g[1]      # only set by FREE and layer(), so a rule edited by hand is left alone
 
 def change(groups, g, keys):
     d = dict(l.split("=", 1) for l in g[1] if "=" in l)
@@ -107,9 +112,20 @@ def home(groups, g):
     mark(False)
     if g and out(g): change(groups, g, HELD)
 
+def layer(groups, g, under):
+    if under == os.path.exists(UNDER): return
+    if under:
+        if not os.path.exists(POPPED): return
+        open(UNDER, "w").close()
+    else: os.unlink(UNDER)
+    if not os.path.exists(POPPED): return
+    if not g: script(f"w.keepAbove = {'false' if under else 'true'};")
+    elif out(g): change(groups, g, {"above": "false" if under else "true", "layer": "normal" if under else "popup", "layerrule": "2"})
+
 def main(args):
     if "KDE" not in os.environ.get("XDG_CURRENT_DESKTOP", ""): die("--pin, --unpin and --pop need KDE Plasma")
     groups = load(); ours = next((g for g in groups if g[0] == f"[{NAME}]"), None)
+    if args[0] in ("under", "over"): return layer(groups, ours, args[0] == "under")
     if args[0] in ("toggle", "home"): return (toggle if args[0] == "toggle" else home)(groups, ours)
     if args[0] == "unpin":
         if not ours: die("not pinned")

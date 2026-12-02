@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Now-playing panel: spinning vinyl (album art label) + track info.
 # Works with any MPRIS player: Spotify, browsers (SoundCloud/YouTube), VLC...
-DIR=$(dirname "$(readlink -f "$0")")
+DIR=$(dirname "$(readlink -f "$0")"); shopt -s extglob
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz; mkdir -p "$CACHE"
 C=$'\e[38;2;'${MUSICVIZ_ACCENT:-94;241;255}m; M=$'\e[38;2;'${MUSICVIZ_MAIN:-255;94;241}m; D=$'\e[38;2;'${MUSICVIZ_DIM:-120;120;140}m
 B=$'\e[1m'; R=$'\e[0m'
@@ -17,6 +17,7 @@ redraw=1; trap 'redraw=1' WINCH
 # mouse: panel-mouse.py drags the volume/progress bars and opens clicked links. It finds what is
 # where from the rows saved in $RUN, and keeps us off a bar being dragged with $RUN/drag-<vol|seek>.
 RUN=${XDG_RUNTIME_DIR:-/tmp}/music-viz-panel; mkdir -p -m 700 "$RUN"; rm -f "$RUN"/*; declare -A saved
+echo "$PPID" > "$RUN/kitty"      # for the close icon
 # panel-mouse.py draws on this terminal too: whatever takes more than one write (icat, long rows) holds this
 # lock, or its drawing lands inside an escape sequence and the rest of that shows up as text
 exec 9>"$RUN/tty.lock"
@@ -46,19 +47,67 @@ scroll() {
 LAST=$CACHE/last-player; last_p=""; [[ -f $LAST ]] && read -r last_p < "$LAST"      # survives restarts
 rec_since=0; tick=0; last_title=""; paused_key=""; paused_since=0; est_key=""; est_ms=0; est_last=""; hold_key=""
 fmt() { local s=${1%.*}; s=${s:-0}; printf '%d:%02d' $((s/60)) $((s%60)); }
-row() { (($1 >= CTRL)) && return; save "row$1" "$2"; printf '\e[%d;%dH\e[K%s' "$1" "$TX" "$2"; }   # print at row, text column
-ctl() { [[ -e $RUN/drag-seek ]] && return; save "row$CTRL" "$1"; locked printf '\e[%d;%dH\e[K%s' "$CTRL" "$TX" "$1"; }   # the controls row
-fit() {   # fits the record and the controls to the height of the pane (text that has no row left is dropped)
-  local h was=$CTRL; h=$(tput lines); CTRL=$((h > 8 ? 8 : h < 4 ? 4 : h))
-  IMG_H=$((CTRL - 1)); IMG_W=$((IMG_H * 2)); IMG_X=$(((16 - IMG_W) / 2))      # record box (cells), over the volume
-  ((CTRL != was)) && { rm -f "$RUN"/row*; saved=(); }
-  save geom "$CTRL $IMG_W $IMG_H $IMG_X"; }
-# volume slot: the 16 cells under the record, level with the transport buttons ("" clears it)
+len_of() { local s=${1//$'\e]8;;'*([!$'\e'])$'\e\\'/}; s=${s//$'\e['*([0-9;])m/}; REPLY=${#s}; }   # without links and colors
+mid() { len_of "$1"; local n=$(($2 - REPLY / 2 - $3)); printf -v REPLY '%*s%s' $((n > 0 ? n : 0)) "" "$1"; }   # centered on column $2, starting from column $3
+row() {   # print a text row beside the record, centered (but the icon in row 1)
+  local n=$1 s=$2
+  if ((n > 1)); then n=$((TR + n - 2)); ((n < CTRL)) || return; mid "$s" $TC $TX; s=$REPLY; fi
+  save "row$n" "$s"; printf '\e[%d;%dH\e[K%s' "$n" "$TX" "$s"; }
+ctl() {   # $1 = buttons, level with the volume; $2 = time, progress bar and length, above them
+  local c=$((BX + G / 2)) n; ((c > VX - 9)) && c=$((VX - 9))      # clear of the volume
+  mid "$1" $c $CX; save "row$VOL" "$REPLY"; n=$REPLY; len_of "$n"; REPLY=$((VX - CX - REPLY))
+  locked printf '\e[%d;%dH%s%*s' "$VOL" "$CX" "$n" $((REPLY > 0 ? REPLY : 0)) ""      # (up to the volume)
+  [[ -e $RUN/drag-seek ]] && return
+  save "row$CTRL" "$2"; locked printf '\e[%d;%dH\e[K%s' "$CTRL" "$CX" "$2"; }
+barw() { bw=$((G - 6 - 2 * $1)); ((bw < 5)) && bw=5; SX=$((CX + $1 + 2)); }   # progress bar between the times, each $1 wide
+fit() {   # fits everything to the pane: record and text, progress bar, volume and buttons (text without a row left is dropped)
+  local h g gap=0 n; h=$(tput lines); cols=$(tput cols); ((h < 4)) && h=4
+  BIG=$((cols >= 150 && h >= 18)); g=$((BIG ? 110 : 130))      # BIG: fullscreen, record above the text
+  G=$((cols > g ? g : cols)); BX=$(((cols - G) / 2 + 1))      # the block it's all in, in the middle of a wide pane
+  if ((BIG)); then gap=1; IMG_H=$((h - 11 > 16 ? 16 : h - 11))
+  elif ((h >= 12)); then gap=1; IMG_H=$((h - 5 > 16 ? 16 : h - 5)); else IMG_H=$((h - 2 > 7 ? 7 : h - 2)); fi
+  ((IMG_H > G / 6)) && IMG_H=$((G / 6 > 2 ? G / 6 : 2))
+  IMG_W=$((IMG_H * 2)); n=$((IMG_H + 2 + 2 * gap))
+  ROW=$((1 + gap + (h - gap - n) / 2)); CTRL=$((ROW + IMG_H + gap)); VOL=$((CTRL + 1 + gap))
+  w=$((G - 2 * (IMG_W + GAP) - 2)); TR1=$((ROW + (IMG_H - 5) / 2)); ((TR1 < 2)) && TR1=2      # first of the 5 text rows
+  TR0=$TR1      # the same without a record
+  if ((BIG)); then
+    ROW=$((2 + (h - 11 - IMG_H) / 2)); TR1=$((ROW + IMG_H + 1)); CTRL=$((TR1 + 6)); VOL=$((CTRL + 2)); w=$((G - 4))
+    TR0=$((ROW + (CTRL - ROW - 4) / 2))
+  fi
+  ((w < 10)) && w=10
+  CX=$((BX + 1)); SX=$CX; VX=$((BX + G / 2 + 13)); ((VX > BX + G - 17)) && VX=$((BX + G - 17))      # volume: right of the buttons
+  if ((BIG)); then : > "$RUN/big"      # (see musicviz-url.sh)
+  else rm -f "$RUN/big"; [[ -e $RUN/under ]] && { python3 -I "$DIR/pin.py" over >/dev/null 2>&1 9>&- & }; fi
+  grep -qs '^\[music-viz\]' "${XDG_CONFIG_HOME:-$HOME/.config}/kwinrulesrc" && PINNED=1 || PINNED=0      # by pin.py
+  beside "$TW" force; }
+GAP=4 TW=0      # cells between the record and the text; width of the text, 0 = no record
+beside() {   # text ($1 wide) in the middle of the panel, record to the left of it (BIG: above it)
+  [[ -e $RUN/drag-rec ]] && return      # record in hand: stays where it is
+  local g y tr=${TR-} n=$1; if ((n)); then ((n < 24)) && n=24; ((n > w)) && n=$w; fi
+  [[ $n == "$TW" && -z $2 ]] && return
+  TW=$n
+  TC=$((BX + G / 2))      # text in line with the buttons
+  TR=$((TW ? TR1 : TR0))
+  if ((TW && !BIG)); then TX=$((TC - TW / 2)); IMG_X=$((TX - 1 - GAP - IMG_W)); ((IMG_X < 0)) && { IMG_X=0; TX=$((IMG_W + GAP + 1)); }
+  else IMG_X=$((BX - 1 + (G - IMG_W) / 2)); TX=$BX; fi
+  g="$CTRL $IMG_W $IMG_H $IMG_X $ROW $TX $CX $VX $VOL"
+  [[ $g == "${saved[geom]-}" && $tr == "$TR" ]] || { rm -f "$RUN"/row*; saved=(); shown="__force__"; }
+  [[ $tr == "$TR" ]] || for ((y = ROW; y < CTRL; y++)); do printf '\e[%d;%dH\e[K' "$y" "$TX"; done      # the text moves
+  save geom "$g"; icon_row; }
+widest() {   # width of the longest of these lines, with their icons
+  local s; REPLY=0; for s; do ((${#s} + 3 > REPLY)) && REPLY=$((${#s} + 3)); done; }
+icon_row() {   # top right: pop out / put back (pin.py), and close while it's pinned
+  [[ -n ${MUSICVIZ_POP-} ]] || return 0
+  if [[ -e $RUN/popped ]]; then row 1 "$(printf '%*s' $((cols - TX - 3)) '')${D}$(link musicviz://pop/toggle $'\uf08d')${R}"
+  elif ((!PINNED)); then row 1 "$(printf '%*s' $((cols - TX - 3)) '')${D}$(link musicviz://pop/toggle $'\uf08e')${R}"
+  else row 1 "$(printf '%*s' $((cols - TX - 7)) '')${D}$(link musicviz://pop/toggle $'\uf08e')   $(link musicviz://pop/close $'\uf00d')${R}"; fi; }
+# volume slot: 16 cells to the right of the transport buttons ("" clears it)
 # $2 = volume whose picture goes over the bar, "" for none
 volrow() { [[ -e $RUN/drag-vol ]] && return; save vol "$1"
   local pic; pic=$(clear_bar)
-  [[ -n $2 ]] && pic=$'\e['$CTRL$';3H\e_Ga=T,f=100,t=f,i='$BAR_ID',p=1,c=9,r=1,C=1,q=2;'$(printf '%s' "$VOLBAR/$2.png" | base64 -w0)$'\e\\'
-  locked printf '\e[%d;1H%16s\e[%d;1H%s%s' "$CTRL" "" "$CTRL" "$1" "$pic"; }
+  [[ -n $2 ]] && pic=$'\e['$VOL';'$((VX + 2))$'H\e_Ga=T,f=100,t=f,i='$BAR_ID',p=1,c=9,r=1,C=1,q=2;'$(printf '%s' "$VOLBAR/$2.png" | base64 -w0)$'\e\\'
+  locked printf '\e[%d;%dH%16s\e[%d;%dH%s%s' "$VOL" "$VX" "" "$VOL" "$VX" "$1" "$pic"; }
 # progress bar picture (make-seekbar.py): draw_seek moves it on between the redraws of its row
 seek_on=0; bar_hold=0; disp_key=""; disp_ms=0; disp_at=0
 clear_seek() { ((seek_on)) && printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $SEEK_ID; seek_on=0; }
@@ -71,7 +120,7 @@ draw_seek() {
   [[ $st == Playing ]] && ms=$((ms + t - disp_at))
   f=$((ms * W / (len / 1000))); ((f < 0)) && f=0; ((f > W)) && f=$W
   printf '\e[%d;%dH\e_Ga=T,f=100,t=f,i=%d,p=1,x=%d,y=0,w=%d,h=20,c=%d,r=1,C=1,q=2;%s\e\\' \
-    $CTRL $((TX + 14)) $SEEK_ID $((W - f)) $W $bw "$seek_b64"
+    $CTRL $SX $SEEK_ID $((W - f)) $W $bw "$seek_b64"
 }
 # the position shown: runs on its own, eased towards what the player says (some only report whole seconds)
 track_seek() {   # $1 = position in ms, measured at $pos_at
@@ -97,8 +146,8 @@ place_() { # $1 = image file or "" to clear
   [[ -e $RUN/drag-rec ]] && { shown="__force__"; return; }      # record in hand (panel-mouse.py draws it)
   [[ $1 == "$shown" && $redraw == 0 ]] && return
   clear_img
-  local y; for ((y = 1; y <= IMG_H; y++)); do printf '\e[%d;1H%*s' "$y" $((TX - 1)) ""; done    # stray text under it
-  [[ -n $1 && -f $1 ]] && kitten icat --stdin=no --transfer-mode=file --image-id $REC_ID --align left --place ${IMG_W}x${IMG_H}@${IMG_X}x0 "$1" 2>/dev/null
+  local y; for ((y = ROW; y < ROW + IMG_H; y++)); do printf '\e[%d;1H%*s' "$y" $((BIG ? cols : TX - 1)) ""; done    # stray text under it
+  [[ -n $1 && -f $1 ]] && kitten icat --stdin=no --transfer-mode=file --image-id $REC_ID --align left --place ${IMG_W}x${IMG_H}@${IMG_X}x$((ROW - 1)) "$1" 2>/dev/null
   printf '\e[?1002h\e[?1016h'      # icat may switch mouse reporting off
   shown=$1; rec_since=$EPOCHREALTIME
 }
@@ -113,6 +162,7 @@ sc_last_view() {   # after the SoundCloud button is clicked: show the last track
   local f t a al tu au alu r d bw k
   mapfile -t f < "$SC_LAST"
   t=${f[0]} a=${f[1]} al=${f[2]} tu=${f[3]} au=${f[4]} alu=${f[5]} r=${f[6]} d=${f[7]}
+  widest "$t" "$a" "$al" "SoundCloud · last played" "12345678901234567890"; beside "$REPLY"
   place "$( [[ -f $r/still.png ]] && echo "$r/still.png")"; redraw=0
   nav() { [[ -n $2 ]] && printf 'musicviz://scnav/firefox?cmd=%s&url=%s&hint=soundcloud' "$(urlenc "$1")" "$(urlenc "$2")"; }
   for k in 1 2 3 4; do
@@ -127,18 +177,14 @@ sc_last_view() {   # after the SoundCloud button is clicked: show the last track
   row 6 "${D}"$''"  ${C}$(link musicviz://launch/spotify $''" Spotify")    $(link musicviz://launch/youtube $''" YouTube")${R}"
   volrow ""
   local total="-:--"; [[ $d =~ ^[0-9]+$ ]] && total=$(fmt "$d")
-  bw=$((w - 8 - ${#total} - 3 - 12)); ((bw < 5)) && bw=5
-  ctl "${D} "$''"   "$''"   "$''"    $(printf '─%.0s' $(seq 1 $bw))  0:00 / ${total}${R}"
+  barw ${#total}
+  ctl "${D} "$'\uf04a'"     "$'\uf04b'"     "$'\uf04e'" ${R}" "${D}$(printf '%*s' ${#total} 0:00)  $(printf '─%.0s' $(seq 1 $bw))  ${total}${R}"
 }
 
 while :; do
   mouse_on
   if ((redraw)); then printf '\e[2J'; shown="__force__"; fit; fi
-  cols=$(tput cols); w=$((cols - TX - 1)); ((w < 10)) && w=10
-  if [[ -n ${MUSICVIZ_POP-} ]]; then      # top right: pop out / put back (pin.py)
-    [[ -e $RUN/popped ]] && pop=$'\uf08d' || pop=$'\uf08e'
-    row 1 "$(printf '%*s' $((w - 2)) '')${D}$(link musicviz://pop/toggle "$pop")${R}"
-  fi
+  icon_row
   p=$(pick_player)
   title=""; [[ -n $p ]] && title=$(playerctl -p "$p" metadata title 2>/dev/null)
 
@@ -151,13 +197,8 @@ while :; do
   if [[ -z $p || -z $title ]]; then
     save now ""; clear_seek
     sc_last_view && continue
-    # idle: plain still record + friendly message + clickable list of open players
-    idle=$CACHE/idle
-    if [[ ! -f $idle/still.png && ! -f $idle/.building ]]; then
-      mkdir -p "$idle"; touch "$idle/.building"
-      ( "$DIR/make-record.sh" "" "$idle" >/dev/null 2>&1; rm -f "$idle/.building" ) &
-    fi
-    redraw=0; place "$( [[ -f $idle/still.png ]] && echo "$idle/still.png")"
+    # idle: friendly message + clickable list of open players, no record
+    beside 0; place ""; redraw=0
     lb() { printf '\e]8;;musicviz://launch/%s\e\\%s\e]8;;\e\\' "$1" "$2"; }   # launch buttons
     gap="    "
     # bottom row: Elisa under Spotify, Firefox under SoundCloud (padded to their 9 / 12 cells),
@@ -176,11 +217,16 @@ while :; do
     # SoundCloud always sits in the middle; if its tab is already open, jump to it instead
     if ((sc_open)); then sc_btn=$(link "musicviz://focus/firefox?hint=soundcloud" $'\uf1be'" SoundCloud")
     else sc_btn=$(lb soundcloud $'\uf1be'" SoundCloud"); fi
-    row 3 "${D}"$'\uf144'"  ${C}$(lb spotify $'\uf1bc'" Spotify")${gap}${sc_btn}${gap}$(lb youtube $'\uf16a'" YouTube")${R}"
-    row 4 "${D}"$'\uf2d0'"  ${C}${apps}${R}"
-    row 5 ""; row 6 ""; volrow ""
-    bw=$((w - 11 - 3 - 12)); ((bw < 5)) && bw=5   # same geometry as the playing row
-    ctl "${D} "$'\uf048'"   "$'\uf04b'"   "$'\uf051'"    $(printf '─%.0s' $(seq 1 $bw))  -:-- / -:--${R}"
+    b3="${D}"$'\uf144'"  ${C}$(lb spotify $'\uf1bc'" Spotify")${gap}${sc_btn}${gap}$(lb youtube $'\uf16a'" YouTube")${R}"
+    b4="${D}"$'\uf2d0'"  ${C}${apps}${R}"
+    # as wide as each other, so they stay lined up
+    len_of "$b3"; n3=$REPLY; len_of "$b4"; n4=$REPLY
+    ((n3 < n4)) && printf -v b3 '%s%*s' "$b3" $((n4 - n3)) ""
+    ((n4 < n3)) && printf -v b4 '%s%*s' "$b4" $((n3 - n4)) ""
+    row 3 ""; row 4 "$b3"; row 5 "$b4"
+    row 6 ""; volrow ""
+    barw 4
+    ctl "${D} "$'\uf04a'"     "$'\uf04b'"     "$'\uf04e'" ${R}" "${D}-:--  $(printf '─%.0s' $(seq 1 $bw))  -:--${R}"
     sleep 1; continue
   fi
 
@@ -244,6 +290,7 @@ while :; do
   if [[ -f $rec/spin.gif ]]; then
     [[ $st == Playing ]] && img=$rec/spin.gif || img=$rec/still.png
   else img=""; fi
+  ((redraw || TW == 0)) && { widest "$title" "$artist" "$album"; beside "$REPLY"; }      # (again below, with all the lines)
   place "$img"; redraw=0
 
   # --- text
@@ -393,6 +440,8 @@ while :; do
   fi
   [[ $t_url == file://* ]] && t_url=""
   # title/artist/album: long text ping-pongs side to side (see scroll())
+  widest "$title" "$artist" "$album" "$pl_name" "$sname"; n=$TX; beside "$REPLY"
+  ((n == TX)) || place "$img"
   draw_info() {   # 2 title, 3 artist, 4 album, then the playlist (if any) and the source; $CTRL volume + controls
     local none="${D}"$'\u2014'"${R}" n=5
     row 2 "${M}${B}$(link "$t_url" "${icon}  $(scroll "$title" $((w-3)))")${R}"
@@ -486,11 +535,12 @@ while :; do
     if [[ $3 == false ]]; then printf '%s %s %s' "$OFF" "$2" "$C"
     else printf '%s %s %s' "${O}musicviz://ctl/$p?cmd=$1${E}" "$2" "${X}"; fi; }
   [[ $st == Playing ]] && pp_ok=${can_pause:-true} || pp_ok=${can_play:-true}
-  controls="${C}$(btn previous $'\uf048' "${can_prev:-true}") $(btn play-pause "$pp" "$pp_ok") $(btn next $'\uf051' "${can_next:-true}")${R}"
+  controls="${C}$(btn previous $'\uf04a' "${can_prev:-true}")   $(btn play-pause "$pp" "$pp_ok")   $(btn next $'\uf04e' "${can_next:-true}")${R}"
   if [[ -n $len && $len -gt 0 && ( -n $pos || -n $hold_key ) ]]; then
     lens=$((len / 1000000)); poss=${pos%.*}; poss=${poss:-0}
-    [[ -n $pos ]] && t="$(fmt "$poss") / $(fmt "$lens")" || t="-:-- / $(fmt "$lens")"
-    bw=$((w - ${#t} - 3 - 12)); ((bw < 5)) && bw=5
+    [[ -n $pos ]] && t=$(fmt "$poss") || t="-:--"
+    tl=$(fmt "$lens"); tw=$((${#t} > ${#tl} ? ${#t} : ${#tl})); printf -v t '%*s' "$tw" "$t"
+    barw "$tw"
     fill=$((poss * bw / lens)); ((fill > bw)) && fill=$bw
     if [[ ! -f $SEEKBAR/$bw.png ]]; then python3 "$DIR/make-seekbar.py" "$bw" "$SEEKBAR" 2>/dev/null; fi
     if [[ -f $SEEKBAR/$bw.png ]]; then
@@ -504,12 +554,12 @@ while :; do
       if [[ $can_seek == false ]]; then bar+="$ch"
       else bar+="${O}musicviz://seek/$p?pos=$(( (2 * i + 1) * lens / (2 * bw) ))&len=$lens${E}${ch}${X}"; fi
     done
-    ctl "${controls}   ${bar}${R}  ${D}${t}${R}"; draw_seek
-  elif ((ad)); then clear_seek; ctl "${controls}"
+    ctl "$controls" "${D}${t}${R}  ${bar}${R}  ${D}${tl}${R}"; draw_seek
+  elif ((ad)); then clear_seek; ctl "$controls" ""
   else   # no length known yet: keep the bar visible, just not clickable
     clear_seek
-    bw=$((w - 11 - 3 - 12)); ((bw < 5)) && bw=5
-    ctl "${controls}   ${D}$(printf '─%.0s' $(seq 1 $bw))  -:-- / -:--${R}"
+    barw 4
+    ctl "$controls" "${D}-:--  $(printf '─%.0s' $(seq 1 $bw))  -:--${R}"
   fi
   for k in 1 2 3; do sleep 0.25; tick=$((tick + 1)); draw_info; draw_seek; done; sleep 0.25; tick=$((tick + 1))
 done
