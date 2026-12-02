@@ -7,6 +7,7 @@ Local files: the part after the grab is read from the file."""
 import array, fcntl, json, math, os, re, subprocess, threading, time
 RATE, KEEP = 48000, 90
 SPARE = 20                    # seconds of the song kept to scratch with when there's hardly any audio from before the grab
+LEAST = 1                     # with fewer seconds than that (the panel has just started), ahh goes in front of them
 TURN = 1.8                    # seconds of music per turn: 33 1/3 rpm
 FRAME = 4                     # bytes per stereo sample pair (s16)
 TAU, TOP = 0.03, 12.0         # how closely the sound follows the hand (s), fastest speed
@@ -37,7 +38,8 @@ def streams(player, title):
     return [(i, v, named) for named, i, v in hits if named or not hits[0][0]]
 
 def ahh():
-    """Something to scratch while nothing plays: two sung "ah"s, made up. Like the audio that's kept: 16 bit stereo."""
+    """Something to scratch while nothing plays, or nothing was heard yet: two sung "ah"s, made up. Like the audio
+    that's kept: 16 bit stereo."""
     n, o, phase = int(0.9 * RATE), array.array("h"), 0.0
     poles = [(2 * 0.995 * math.cos(2 * math.pi * f / RATE), -0.995 ** 2, g) for f, g in ((730, 1.0), (1090, 0.6), (2440, 0.25))]
     y = [[0.0, 0.0] for _ in poles]; out_ = []
@@ -55,7 +57,8 @@ class Deck:
     def __init__(self, run):
         self.run, self.lock = run, threading.RLock()
         self.hist, self.zeros = bytearray(), 0        # audio heard so far, newest last; silence not yet added
-        self.spare, self.filler = b"", 0              # see forget; how much of it is in front of the audio in the hand
+        self.spare, self.filler = b"", 0              # see forget; how much is in front of the song's audio in the hand
+        self.made = 0                                 # how much of that isn't even of the song (ahh)
         self.key, self.pos, self.at, self.rec, self.level = None, 0.0, 0.0, None, 100
         self.held = self.busy = False                 # record in hand; player not back yet
         self.on, self.sound, self.looked = None, 0.0, 0.0      # index of the stream listened to, its last sound; last look at them all
@@ -73,6 +76,7 @@ class Deck:
     # --- keeping what was heard
     def listen(self):
         idle = 0
+        if Deck.sample is None: Deck.sample = ahh()   # (takes a moment)
         while True:
             time.sleep(0.5)
             if self.busy: self.sound = time.monotonic(); continue
@@ -174,7 +178,7 @@ class Deck:
         if self.busy or self.now(): return False
         with self.lock: self.busy = self.held = True
         if Deck.sample is None: Deck.sample = ahh()
-        self.snap = Deck.sample; self.player, self.playing, self.length = None, False, 2e4
+        self.snap = Deck.sample[:]; self.player, self.playing, self.length = None, False, 2e4
         self.known = len(self.snap) // 2; self.edge = float(self.known); self.vol = 60
         self.x = self.target = self.edge; self.r = 0.0; self.future = None
         self.pos0, self.tau, self.top = 1e4, TAU, TOP                # far from both ends: the record goes round and round
@@ -188,7 +192,12 @@ class Deck:
         with self.lock:
             self.busy = self.held = True
             lack = SPARE * RATE * FRAME - len(self.hist); fill = self.spare[-lack:] if lack > 0 else b""
-            self.snap = array.array("h", fill + bytes(self.hist)); self.filler = len(fill) // FRAME
+            heard = fill + bytes(self.hist); self.filler = len(fill) // FRAME; self.made = 0
+        self.snap = array.array("h", heard)
+        if len(heard) < LEAST * RATE * FRAME:
+            if Deck.sample is None: Deck.sample = ahh()
+            self.snap = array.array("h", [v * 3 // 5 for v in Deck.sample]) + self.snap
+            self.made = len(Deck.sample) // 2; self.filler += self.made
         # (asks: what nowplaying.sh says is up to a second old)
         self.player, self.playing, self.length = n[0], (out("playerctl", "-p", n[0], "status") or n[1]) == "Playing", length
         if time.monotonic() - self.resumed < 2 and n[0] == self.told: self.playing = True      # it's still getting going
@@ -278,7 +287,7 @@ class Deck:
         if abs(self.target - self.x) > RATE // 5: self.x = self.target       # too fast to follow: it's where the hand is
         self.x = max(self.x, self.edge - self.pos0 * RATE)
         r0 = self.r = max(-1.0, min(2.0, self.r)); run = SPINUP * RATE * (r0 + 1) / 2
-        spin = self.playing and self.x + run < self.known     # enough real audio to spin back up with
+        spin = self.playing and (not self.made or self.x >= self.made) and self.x + run < self.known     # enough real audio to spin back up with
         end = self.x + (run if spin else 0)
         pos = max(0.0, self.pos0 + (end - self.edge) / RATE)
         with self.lock:                                       # keep what was heard up to here
