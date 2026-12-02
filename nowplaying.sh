@@ -39,6 +39,7 @@ scroll() {
   else off=$((o - (x - 2 * P - o))); fi
   printf '%s' "${t:off:w}"
 }
+LAST=$CACHE/last-player; last_p=""; [[ -f $LAST ]] && read -r last_p < "$LAST"      # survives restarts
 rec_since=0; tick=0; last_title=""; paused_key=""; paused_since=0; est_key=""; est_ms=0; est_last=""; hold_key=""
 fmt() { local s=${1%.*}; s=${s:-0}; printf '%d:%02d' $((s/60)) $((s%60)); }
 row() { [[ $1 == 7 && -e $RUN/drag-seek ]] && return; save "row$1" "$2"; printf '\e[%d;%dH\e[K%s' "$1" "$TX" "$2"; }   # print at row, text column
@@ -70,14 +71,15 @@ track_seek() {   # $1 = position in ms, measured at $pos_at
   elif [[ $st == Playing ]]; then got=$((got + (want - got) / 8)); fi
   disp_key="$p|$title"; disp_ms=$got; disp_at=$now; disp_st=$st
 }
-pick_player() {   # playing first, else first paused; stopped players are skipped
-  local p s paused=""
+pick_player() {   # the one playing, else always the one that played last (if it's still open)
+  local p s paused="" last=""
   for p in $(playerctl -l 2>/dev/null); do
     s=$(playerctl -p "$p" status 2>/dev/null)
     [[ $s == Playing ]] && { echo "$p"; return; }
+    [[ $p == "$last_p" ]] && last=$p
     [[ $s == Paused && -z $paused ]] && paused=$p
   done
-  echo "$paused"
+  [[ -n $last_p ]] && echo "$last" || echo "$paused"
 }
 # not `icat --clear`/auto-detect: those ask the terminal, and panel-mouse.py reads the replies
 place() { # $1 = image file or "" to clear
@@ -168,6 +170,7 @@ while :; do
 
   st=$(playerctl -p "$p" status 2>/dev/null)
   [[ $st == Playing ]] && rm -f "$SC_LOAD"
+  [[ $st == Playing && $p != "$last_p" ]] && { last_p=$p; printf '%s\n' "$p" > "$LAST"; }
   artist=$(playerctl -p "$p" metadata artist 2>/dev/null)
   album=$(playerctl -p "$p" metadata album 2>/dev/null)
   art=$(playerctl -p "$p" metadata mpris:artUrl 2>/dev/null)
@@ -246,6 +249,11 @@ while :; do
   # ads can't be skipped or seeked (Spotify's are .../ad/<id> instead of .../track/<id>)
   ad=$generic
   [[ $sname == Spotify && "$url $(playerctl -p "$p" metadata mpris:trackid 2>/dev/null)" == *[/:]ad[/:]* ]] && ad=1
+  pl_name=""; pl_url=""     # Spotify: the playlist it plays from, as told by the Spicetify extension
+  if [[ $sname == Spotify ]] && ((!ad)); then
+    { read -r pl_path; read -r pl_name; } < <(curl -fs --max-time 0.5 -H 'X-Music-Viz: 1' http://127.0.0.1:8974/playlist; echo)
+    [[ -n $pl_name ]] && pl_url=https://open.spotify.com$pl_path
+  fi
   # click targets
   case $sname in
     Spotify)
@@ -338,8 +346,9 @@ while :; do
     else row 3 "${D}"$'\uf007'"  ${none}"; fi
     if [[ -n $album ]]; then row 4 "${D}$(link "$l_url" $'\uf51f'"  $(scroll "$album" $((w-3)))")${R}"
     else row 4 "${D}"$'\uf51f'"  ${none}"; fi
-    row 5 "$src_line"
-    row 6 ""
+    if [[ -n $pl_name ]]; then   # playlist above the source
+      row 5 "${D}$(link "$pl_url" $'\uf03a'"  $(scroll "$pl_name" $((w-3)))")${R}"; row 6 "$src_line"
+    else row 5 "$src_line"; row 6 ""; fi
   }
   [[ $title != "$last_title" ]] && { tick=0; last_title=$title; }
   src_line="${D}$(link "$focus_url" "${sicon}  ${sname}")${R}"

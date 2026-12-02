@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Tiny localhost relay between the music panel and in-app helpers.
   Spotify  (Spicetify extension musicviz-nav.js):  /push?path=/artist/ID   -> /pop
+  /ctx?path=&name=  the extension says which playlist is playing (only taken from the Spotify app)
+  /playlist     -> its page and name, one per line. Needs an X-Music-Viz header, like /setvol
   SoundCloud (userscript soundcloud-nav.user.js):  /push?ch=sc&cmd=track   -> /pop?ch=sc
   /alive?ch=sc  -> "1" if the SoundCloud userscript polled in the last 3 s
   /ad?ch=sc     -> "1" while the userscript reports an ad is playing
@@ -11,12 +13,15 @@
   /setvol?host=&pct=  asks that page to change its volume. Needs an X-Music-Viz header: other
                 websites can't send one here, so only the panel can change the volume
   /soundcloud-nav.user.js, /page-volume.user.js  -> the userscripts (Violentmonkey installs them)"""
-import os, re, threading, time, http.server, urllib.parse
+import os, re, threading, time, unicodedata, http.server, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
-OK = {"": re.compile(r'^/(track|album|artist)/[A-Za-z0-9]{10,40}$'),
+OK = {"": re.compile(r'^/((track|album|artist|playlist)/[A-Za-z0-9]{10,40}|collection/tracks)$'),
       "sc": re.compile(r'^(track|artist|go:/[A-Za-z0-9_./-]{1,200})$')}
 ID, HOST, PCT = re.compile(r'[a-z0-9]{1,20}'), re.compile(r'[A-Za-z0-9.-]{1,100}'), re.compile(r'100|[0-9]{1,2}')
+PLAYLIST = re.compile(r'/(playlist/[A-Za-z0-9]{10,40}|collection/tracks)')
+SPOTIFY = 'https://xpui.app.spotify.com'        # browsers set Origin themselves: no website can pretend to be it
 pending, seen, ad_seen = {}, {}, {}
+playing_from = ('', '', 0)                     # page, name, when reported
 pages, lock = {}, threading.Condition()        # page id -> what its volume userscript last said
 
 def report(q):
@@ -87,6 +92,16 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.reply(pending.pop(ch, ""))
         if u.path == "/ad":      # "1" while the userscript sees an ad playing
             return self.reply("1" if time.time() - ad_seen.get(ch, 0) < 2.5 else "0")
+        if u.path == "/ctx":
+            global playing_from
+            if self.headers.get("Origin") == SPOTIFY:
+                path, name = q.get("path", [""])[0], q.get("name", [""])[0]
+                name = "".join(c for c in name if unicodedata.category(c)[0] != "C")[:120].strip()
+                playing_from = (path, name, time.time()) if PLAYLIST.fullmatch(path) and name else ("", "", 0)
+            return self.reply("")
+        if u.path == "/playlist":
+            path, name, when = playing_from
+            return self.reply(f"{path}\n{name}" if self.headers.get("X-Music-Viz") and time.time() - when < 10 else "")
         if u.path == "/alive":
             return self.reply("1" if time.time() - seen.get(ch, 0) < 3 else "0")
         if u.path == "/page": return self.reply(report(q))

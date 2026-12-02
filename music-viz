@@ -56,7 +56,7 @@ if ! curl -fs --max-time 0.5 http://127.0.0.1:8974/alive >/dev/null; then
   python3 -I "$share/spotify-nav-server.py" & relay=$!
 fi
 trap '[[ -n $relay ]] && kill "$relay" 2>/dev/null' EXIT
-kitty --class pinned-music --title music-viz \
+kitty --class pinned-music --title "Needle Drop" \
   -o font_family="${c[font]}" -o font_size="${c[font_size]}" \
   -o background="${c[background]}" -o background_opacity="${c[opacity]}" \
   -o remember_window_size=no -o initial_window_width="${c[width]}" -o initial_window_height="${c[height]}" \

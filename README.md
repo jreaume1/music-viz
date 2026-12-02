@@ -1,6 +1,6 @@
 # music-viz
 
-**A now-playing panel for your Linux desktop.** Your album art spins on a vinyl record, the track info and controls are clickable, and a [cava](https://github.com/karlstav/cava) visualizer moves along underneath. It all runs inside a [kitty](https://sw.kovidgoyal.net/kitty/) terminal window.
+**A now-playing panel for your Linux desktop.** Your album art spins on a vinyl record, the track info and controls are clickable, and a [cava](https://github.com/karlstav/cava) visualizer moves along underneath. It all runs inside a [kitty](https://sw.kovidgoyal.net/kitty/) terminal window called **Needle Drop**.
 
 ![The panel with nothing playing](screenshots/idle.png)
 
@@ -11,6 +11,8 @@
 - **Scratches like a turntable.** Grab the record and turn it: the song plays at the speed of your hand, forwards or backwards, and carries on from where you let go.
 - **Gives you controls:** previous, play/pause, next, a seek bar and a volume slider.
 - **Takes you there:** click the title, artist, album or source to open its page or jump to the app that's playing.
+- **Shows your Spotify playlist,** with a link to open it in the app (needs the [Spotify add-on](#spotify)).
+- **Remembers what played last.** Pausing keeps that app on the panel for 15 seconds, even if other players are paused too. Then it shows "Nothing playing".
 - **Reads local files,** including their tags and embedded covers.
 - **Stays useful when nothing is playing,** with buttons for Spotify, SoundCloud, YouTube, Elisa and Firefox.
 - **Recognizes ads** where it can, and dims skip and seek while they play.
@@ -50,6 +52,7 @@ It was developed on one computer:
 - **Scaled displays** (anything other than 100%). `--pin` may choose the wrong position or size.
 - **Multiple monitors.** `--pin` uses the primary screen, and there's no option to choose another.
 - **Other desktops,** such as GNOME, Hyprland and Sway.
+- **The Spotify playlist line.** It's new, and has only been checked with simulated reports, not yet with Spotify itself.
 - **Scratching on plain PulseAudio.** It was made on PipeWire, and has had its scripted checks mostly on Spotify.
 - **The Arch package.** It hasn't been built or run on Arch by the author.
 
@@ -89,7 +92,7 @@ These browser scripts let the panel control the volume on YouTube, YouTube Music
 
 ### Spotify
 
-Normally, clicking a Spotify track, artist or album opens your browser. With [Spicetify](https://spicetify.app/), it opens in the Spotify app and your music keeps playing.
+Normally, clicking a Spotify track, artist or album opens your browser. With [Spicetify](https://spicetify.app/), it opens in the Spotify app and your music keeps playing. The panel also shows the playlist (or Liked Songs) you're playing from.
 
 **1. Install Spicetify** from the AUR:
 
@@ -125,7 +128,7 @@ spicetify config extensions musicviz-nav.js
 spicetify backup apply
 ```
 
-If you already use Spicetify, finish with `spicetify apply` instead. After a Spotify update, run `spicetify backup apply` again. For other setups, see the [Spicetify docs](https://spicetify.app/docs/getting-started).
+If you already use Spicetify, finish with `spicetify apply` instead. Do the same after updating music-viz: copy `musicviz-nav.js` again and run `spicetify apply`, which restarts Spotify. After a Spotify update, run `spicetify backup apply` again. For other setups, see the [Spicetify docs](https://spicetify.app/docs/getting-started).
 
 ## Customize
 
@@ -165,7 +168,7 @@ A pinned panel stays below other windows, shows on every desktop, and has no tit
 - **Want another position?** Edit the rule in **System Settings > Window Management > Window Rules**.
 - **Need your old rules?** They're saved in `~/.config/kwinrulesrc.bak-music-viz`, as they were before the latest change.
 
-On other desktops, use your window manager's own rules with the window class or app ID `pinned-music`.
+On other desktops, use your window manager's own rules with the window class or app ID `pinned-music` (the title is Needle Drop).
 
 ## Controls
 
@@ -174,7 +177,7 @@ On other desktops, use your window manager's own rules with the window class or 
 | Record | Drag to scratch | 1/8 turn | 5/8 turn |
 | Progress bar | Seek | 2 seconds | 10 seconds |
 | Volume bar | Change the volume | 1% | 5% |
-| Title, artist, album, source | Click to open the page or jump to the playing app | | |
+| Title, artist, album, playlist, source | Click to open the page or jump to the playing app | | |
 | Previous, play/pause, next | Click to control playback | | |
 
 Scrolling up goes forward or louder.
@@ -204,7 +207,7 @@ Players can't play backwards or at other speeds, so the panel plays back audio i
 
 While music plays, the panel keeps up to about 90 seconds of the playing app's audio in memory, for scratching. It records only that app's stream, is set not to switch to another source such as a microphone, and never saves the audio to disk.
 
-The relay for the add-ons only accepts connections from your own computer (`127.0.0.1:8974`). To find links and cover art, the panel contacts Spotify, SoundCloud, YouTube and the servers hosting the art, which can reveal what you're playing.
+The relay for the add-ons only accepts connections from your own computer (`127.0.0.1:8974`). To find links and cover art, the panel contacts Spotify, SoundCloud, YouTube and the servers hosting the art, which can reveal what you're playing. The Spotify add-on tells the relay which playlist is playing; the relay accepts that only from the Spotify app, and websites can't read it.
 
 ## For developers
 
