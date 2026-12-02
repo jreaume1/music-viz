@@ -17,9 +17,13 @@ redraw=1; trap 'redraw=1' WINCH
 # mouse: panel-mouse.py drags the volume/progress bars and opens clicked links. It finds what is
 # where from the rows saved in $RUN, and keeps us off a bar being dragged with $RUN/drag-<vol|seek>.
 RUN=${XDG_RUNTIME_DIR:-/tmp}/music-viz-panel; mkdir -p -m 700 "$RUN"; rm -f "$RUN"/*; declare -A saved
+# panel-mouse.py draws on this terminal too: whatever takes more than one write (icat, long rows) holds this
+# lock, or its drawing lands inside an escape sequence and the rest of that shows up as text
+exec 9>"$RUN/tty.lock"
+locked() { flock 9; "$@"; flock -u 9; }
 mouse_pid=""
 mouse_on() { [[ -n $mouse_pid ]] && kill -0 "$mouse_pid" 2>/dev/null && return
-  python3 "$DIR/panel-mouse.py" "$RUN" "$TX" </dev/tty 2>>"$CACHE/mouse.log" & mouse_pid=$!; }
+  python3 "$DIR/panel-mouse.py" "$RUN" "$TX" </dev/tty 2>>"$CACHE/mouse.log" 9>&- & mouse_pid=$!; }
 save() { [[ ${saved[$1]-} == "$2" ]] || { saved[$1]=$2; printf '%s' "$2" > "$RUN/$1"; }; }
 trap 'kill $mouse_pid 2>/dev/null; wait $mouse_pid 2>/dev/null; printf "\e[?1002l\e[?1016l\e[?25h"; clear_img; clear_bar; seek_on=1; clear_seek' EXIT
 shown=""                                        # what image is currently placed
@@ -43,7 +47,7 @@ LAST=$CACHE/last-player; last_p=""; [[ -f $LAST ]] && read -r last_p < "$LAST"  
 rec_since=0; tick=0; last_title=""; paused_key=""; paused_since=0; est_key=""; est_ms=0; est_last=""; hold_key=""
 fmt() { local s=${1%.*}; s=${s:-0}; printf '%d:%02d' $((s/60)) $((s%60)); }
 row() { (($1 >= CTRL)) && return; save "row$1" "$2"; printf '\e[%d;%dH\e[K%s' "$1" "$TX" "$2"; }   # print at row, text column
-ctl() { [[ -e $RUN/drag-seek ]] && return; save "row$CTRL" "$1"; printf '\e[%d;%dH\e[K%s' "$CTRL" "$TX" "$1"; }   # the controls row
+ctl() { [[ -e $RUN/drag-seek ]] && return; save "row$CTRL" "$1"; locked printf '\e[%d;%dH\e[K%s' "$CTRL" "$TX" "$1"; }   # the controls row
 fit() {   # fits the record and the controls to the height of the pane (text that has no row left is dropped)
   local h was=$CTRL; h=$(tput lines); CTRL=$((h > 8 ? 8 : h < 4 ? 4 : h))
   IMG_H=$((CTRL - 1)); IMG_W=$((IMG_H * 2)); IMG_X=$(((16 - IMG_W) / 2))      # record box (cells), over the volume
@@ -54,7 +58,7 @@ fit() {   # fits the record and the controls to the height of the pane (text tha
 volrow() { [[ -e $RUN/drag-vol ]] && return; save vol "$1"
   local pic; pic=$(clear_bar)
   [[ -n $2 ]] && pic=$'\e['$CTRL$';3H\e_Ga=T,f=100,t=f,i='$BAR_ID',p=1,c=9,r=1,C=1,q=2;'$(printf '%s' "$VOLBAR/$2.png" | base64 -w0)$'\e\\'
-  printf '\e[%d;1H%16s\e[%d;1H%s%s' "$CTRL" "" "$CTRL" "$1" "$pic"; }
+  locked printf '\e[%d;1H%16s\e[%d;1H%s%s' "$CTRL" "" "$CTRL" "$1" "$pic"; }
 # progress bar picture (make-seekbar.py): draw_seek moves it on between the redraws of its row
 seek_on=0; bar_hold=0; disp_key=""; disp_ms=0; disp_at=0
 clear_seek() { ((seek_on)) && printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $SEEK_ID; seek_on=0; }
@@ -88,10 +92,12 @@ pick_player() {   # the one playing, else always the one that played last (if it
   [[ -n $last_p ]] && echo "$last" || echo "$paused"
 }
 # not `icat --clear`/auto-detect: those ask the terminal, and panel-mouse.py reads the replies
-place() { # $1 = image file or "" to clear
+place() { locked place_ "$1"; }
+place_() { # $1 = image file or "" to clear
   [[ -e $RUN/drag-rec ]] && { shown="__force__"; return; }      # record in hand (panel-mouse.py draws it)
   [[ $1 == "$shown" && $redraw == 0 ]] && return
   clear_img
+  local y; for ((y = 1; y <= IMG_H; y++)); do printf '\e[%d;1H%*s' "$y" $((TX - 1)) ""; done    # stray text under it
   [[ -n $1 && -f $1 ]] && kitten icat --stdin=no --transfer-mode=file --image-id $REC_ID --align left --place ${IMG_W}x${IMG_H}@${IMG_X}x0 "$1" 2>/dev/null
   printf '\e[?1002h\e[?1016h'      # icat may switch mouse reporting off
   shown=$1; rec_since=$EPOCHREALTIME

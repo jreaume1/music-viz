@@ -8,7 +8,7 @@ license=('MIT')
 makedepends=('git')
 provides=('music-viz')
 conflicts=('music-viz')
-depends=('bash' 'kitty' 'cava' 'playerctl' 'imagemagick' 'ffmpeg' 'python' 'curl' 'libpulse' 'procps-ng' 'systemd' 'xdg-utils')
+depends=('bash' 'kitty' 'cava' 'playerctl' 'imagemagick' 'ffmpeg' 'python' 'curl' 'libpulse' 'util-linux' 'procps-ng' 'systemd' 'xdg-utils')
 optdepends=('libkscreen: --pin on KDE Plasma'
             'ttf-firacode-nerd: font used by the original'
             'qt6-tools: raise app windows on KDE Plasma'

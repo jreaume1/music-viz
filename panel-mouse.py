@@ -31,6 +31,14 @@ R = "\x1b[0m"
 TOKEN = re.compile(r"\x1b\]8;;(.*?)\x1b\\|\x1b\[[0-9;?]*[A-Za-z]|(.)", re.S)
 MOUSE = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
 tty = os.open("/dev/tty", os.O_RDWR)
+lock, mutex = open(os.path.join(RUN, "tty.lock"), "a"), threading.Lock()
+
+def put(data):
+    """Draws, but never inside something nowplaying.sh is still writing (see its tty.lock)."""
+    with mutex:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try: os.write(tty, data)
+        finally: fcntl.flock(lock, fcntl.LOCK_UN)
 
 def width(ch):
     if unicodedata.combining(ch): return 0
@@ -137,11 +145,11 @@ class Bar:
         f = os.path.join(VOLBAR, f"{val}.png")
         if self.b - self.a != 8 or not os.path.exists(f): return False
         pic = f"\x1b_Ga=T,f=100,t=f,i=7002,p=1,c=9,r=1,C=1,q=2;{base64.b64encode(f.encode()).decode()}\x1b\\"
-        os.write(tty, f"\x1b[{CTRL};{self.a}H{' ' * 9}\x1b[{CTRL};{self.a}H{pic}\x1b[{CTRL};{self.b + 1}H {D}{f'{val}%':<4}{R}".encode())
+        put(f"\x1b[{CTRL};{self.a}H{' ' * 9}\x1b[{CTRL};{self.a}H{pic}\x1b[{CTRL};{self.b + 1}H {D}{f'{val}%':<4}{R}".encode())
         return True
     def draw(self, knob, tail):
         n = self.b - self.a + 1
-        os.write(tty, f"\x1b[{CTRL};{self.a}H{M}{'━' * knob}●{D}{'─' * (n - knob - 1)}{R}{tail}".encode())
+        put(f"\x1b[{CTRL};{self.a}H{M}{'━' * knob}●{D}{'─' * (n - knob - 1)}{R}{tail}".encode())
     def position(self, sec, total):
         """Draws the progress bar at sec seconds, to the pixel if nowplaying.sh made the pictures."""
         n = self.b - self.a + 1; part = max(0.0, min(1.0, sec / total)) if total else 0.0; s = int(sec)
@@ -149,8 +157,8 @@ class Bar:
         tail = f"  {D}{f(s)} / {f(total)}{R}\x1b[K"; pic = os.path.join(SEEKBAR, f"{n}-knob.png")
         if not os.path.exists(pic): return self.draw(min(n - 1, int(part * n)), tail)
         w = n * 10; x = w - min(w - 5, max(5, round(part * w)))      # the knob stays whole at both ends
-        os.write(tty, (f"\x1b[{CTRL};{self.a}H\x1b_Ga=T,f=100,t=f,i=7003,p=1,x={x},y=0,w={w},h=20,c={n},r=1,C=1,q=2;"
-                       f"{base64.b64encode(pic.encode()).decode()}\x1b\\\x1b[{CTRL};{self.b + 1}H{tail}").encode())
+        put((f"\x1b[{CTRL};{self.a}H\x1b_Ga=T,f=100,t=f,i=7003,p=1,x={x},y=0,w={w},h=20,c={n},r=1,C=1,q=2;"
+             f"{base64.b64encode(pic.encode()).decode()}\x1b\\\x1b[{CTRL};{self.b + 1}H{tail}").encode())
     def move(self, x, px, cell):                          # drag to column x, pixel px
         n = self.b - self.a + 1; i = max(0, min(n - 1, x - self.a))
         if self.kind == "vol": return self.volume(i * 100 // max(1, n - 1))
@@ -240,7 +248,7 @@ class Record:
         for k in (7001, 7100 + self.left if self.left is not None else 0) if old is None else (7100 + old,):
             if k and k != new: s += f"\x1b_Ga=d,d=I,i={k},q=2\x1b\\"
         self.left = None
-        os.write(tty, s.encode()); self.shown = i
+        put(s.encode()); self.shown = i
     def release(self):
         self.deck.release(); threading.Thread(target=self.finish, args=(self.shown, self.n), daemon=True).start()
     def finish(self, shown, n):                              # back to nowplaying.sh once the player is back
@@ -249,7 +257,7 @@ class Record:
         except OSError: pass
         self.left = shown; self.bar.release()
         time.sleep(1.2)                                   # until nowplaying.sh has drawn the spinning one
-        if shown is not None and self.n == n: self.left = None; os.write(tty, f"\x1b_Ga=d,d=I,i={7100 + shown},q=2\x1b\\".encode())
+        if shown is not None and self.n == n: self.left = None; put(f"\x1b_Ga=d,d=I,i={7100 + shown},q=2\x1b\\".encode())
 
 bars = {}
 
