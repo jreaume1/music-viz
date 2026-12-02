@@ -9,6 +9,7 @@
 - **Follows your music.** Works with MPRIS players such as Spotify, Firefox, Chromium, Elisa and VLC, including SoundCloud and YouTube in the browser.
 - **Spins a record** made from the cover art, and stops it when you pause.
 - **Scratches like a turntable.** Grab the record and turn it: the song plays at the speed of your hand, forwards or backwards, and carries on from where you let go.
+- **Spins back** like a DJ: the round arrow throws the record back to the start of the song.
 - **Gives you controls:** previous, play/pause, next, a seek bar and a volume slider.
 - **Switches visualizers** with a click. See [Visualizers](#visualizers).
 - **Takes you there:** click the title, artist, album or source to open its page or jump to the app that's playing.

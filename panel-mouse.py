@@ -4,7 +4,7 @@ nowplaying.sh saves every row it draws in <rundir>/row<N> (and the volume slot i
 <rundir>/vol); the links in them say what each cell does:
   - dragging the volume bar changes the volume live; scrolling over it, by STEP % per notch
   - dragging or scrolling the progress bar moves the knob, and seeks once on release
-  - turning or scrolling the record scratches it (scratch.py)
+  - turning or scrolling the record scratches it (scratch.py); the spinback button throws it back to the start
   - with Shift, scrolling and turning the record go FAST times as far
   - any other link is opened when clicked, as kitty used to do"""
 import base64, fcntl, math, os, re, select, socket, struct, subprocess, sys, termios, threading, time, unicodedata, urllib.parse, urllib.request
@@ -241,6 +241,16 @@ class Record:
         self.angle = self.polar(px, py, cell)[0]; self.deck.tau = scratch.TAU
     def spin(self, rev):                                  # wheel notch
         self.deck.top = scratch.TOP * (FAST if abs(rev) > SPIN else 1); self.deck.tau = scratch.GLIDE; self.deck.turn(rev); self.follow()
+    def back(self):                                       # the spinback button
+        if not self.grab(0.0, 0.0, cellsize()): return
+        if not self.bar: return self.release()            # (the empty record has no start)
+        self.deck.spinback()
+        def run():
+            while self.deck.held:
+                self.turned = (self.deck.x - self.deck.edge) / scratch.RATE / scratch.TURN; self.draw()
+                self.bar.position(self.deck.back_at(), self.total); time.sleep(0.016)
+            self.release()
+        threading.Thread(target=run, daemon=True).start()
     def follow(self):                                     # draws where the sound is
         pos = self.deck.heard(); self.turned = (pos - self.deck.pos0) / scratch.TURN; self.draw()
         if self.total > 0: self.bar.position(max(0.0, pos), self.total)
@@ -352,7 +362,9 @@ def main():
                     if record.on(px, py, cell) and record.grab(px, py, cell): turning = True; continue
                 if up:
                     if drag: drag.move(x, px, cell); drag.drop(); drag = None
-                    elif pressed and load(y).get(x) == pressed: launch(pressed)
+                    elif pressed and load(y).get(x) == pressed:
+                        if not pressed.startswith("musicviz://spinback/"): launch(pressed)
+                        elif not what and not turning: record.back()
                     pressed = ""
                 elif b & 32:
                     if drag: drag.move(x, px, cell)

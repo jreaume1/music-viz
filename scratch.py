@@ -13,6 +13,7 @@ FRAME = 4                     # bytes per stereo sample pair (s16)
 TAU, TOP = 0.03, 12.0         # how closely the sound follows the hand (s), fastest speed
 GLIDE = 0.12                  # the same for the mouse wheel: each notch is a push that runs out
 SPINUP = 0.35                 # seconds the record takes to get back up to speed
+BACK, THROW = 1.3, 14.0       # a spinback: how long it takes (s), and the speed the record is thrown back at
 DEV = dict(stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 FMT = ["--raw", "--format=s16le", f"--rate={RATE}", "--channels=2", "--client-name=music-viz"]
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "music-viz")
@@ -64,6 +65,7 @@ class Deck:
         self.on, self.sound, self.looked = None, 0.0, 0.0      # index of the stream listened to, its last sound; last look at them all
         self.top, self.resumed, self.told, self.pausing = TOP, 0.0, None, None        # fastest speed now; when the player was last told to play; that it pauses
         self.since = self.leak = 0.0; self.hushed = None       # when grabbed; last sound the player made since; stream muted for it
+        self.throw, self.thrown = [], 0.0             # speeds of the spinback still to come; their sum at the start
         self.quiet = 0.0                              # after a scratch, the saved position is old for a moment
         threading.Thread(target=self.listen, daemon=True).start()
 
@@ -181,6 +183,7 @@ class Deck:
         self.snap = Deck.sample[:]; self.player, self.playing, self.length = None, False, 2e4
         self.known = len(self.snap) // 2; self.edge = float(self.known); self.vol = 60
         self.x = self.target = self.edge; self.r = 0.0; self.future = None
+        self.throw, self.thrown = [], 0.0
         self.pos0, self.tau, self.top = 1e4, TAU, TOP                # far from both ends: the record goes round and round
         threading.Thread(target=self.play, daemon=True).start()
         return True
@@ -205,7 +208,7 @@ class Deck:
         self.known = len(self.snap) // 2; self.edge = float(self.known)   # the grab point, in sample pairs
         self.x = self.target = self.edge; self.r = 0.0; self.future = None
         self.pos0, self.tau, self.vol = self.where(n), TAU, self.level
-        self.top = TOP
+        self.top, self.throw, self.thrown = TOP, [], 0.0
         self.pausing = subprocess.Popen(["playerctl", "-p", self.player, "pause"], stdout=subprocess.DEVNULL, **DEV) if self.playing else None
         if n[3] and os.path.exists(n[3]): threading.Thread(target=self.ahead, args=(n[3], self.pos0), daemon=True).start()
         threading.Thread(target=self.play, daemon=True).start()
@@ -224,6 +227,15 @@ class Deck:
         hi = self.edge + max(0.0, self.length - 1 - self.pos0) * RATE
         self.target = min(hi, max(lo, self.target + rev * TURN * RATE))
         return self.pos0 + (self.target - self.edge) / RATE
+
+    def spinback(self):
+        """Throws the record in the hand back to the start of the track: fast, and then slower and slower. It's let go there."""
+        k = int(BACK * RATE / 480); up = k // 16
+        v = [THROW * (i + 1) / up if i < up else THROW * (1 - (i - up) / (k - up)) ** 1.2 for i in range(k)]
+        self.thrown = sum(v); self.throw = v
+    def back_at(self):
+        """Position on the way of a spinback: that always takes as long, so it isn't that of what's heard."""
+        return self.pos0 * sum(self.throw) / self.thrown if self.thrown else self.pos0
 
     def heard(self): return self.pos0 + (self.x - self.edge) / RATE      # position of the playhead
     def still(self): return abs(self.target - self.x) < RATE * 0.02
@@ -268,6 +280,10 @@ class Deck:
                 t = time.monotonic()
                 if self.player and not asked and t - self.since > 0.5 and t - self.leak < 0.2:
                     asked = True; threading.Thread(target=self.hush, args=(self.on,), daemon=True).start()
+                if self.throw:
+                    put(self.chunk(n, -self.throw[0])); self.throw = self.throw[1:]
+                    if not self.throw: self.target = self.edge - self.pos0 * RATE; self.held = False
+                    continue
                 r = (self.target - self.x) / (self.tau * RATE)
                 put(self.chunk(n, max(-self.top, min(self.top, r))))
             self.letgo(put, n)
@@ -287,7 +303,7 @@ class Deck:
         if abs(self.target - self.x) > RATE // 5: self.x = self.target       # too fast to follow: it's where the hand is
         self.x = max(self.x, self.edge - self.pos0 * RATE)
         r0 = self.r = max(-1.0, min(2.0, self.r)); run = SPINUP * RATE * (r0 + 1) / 2
-        spin = self.playing and (not self.made or self.x >= self.made) and self.x + run < self.known     # enough real audio to spin back up with
+        spin = self.playing and not self.thrown and (not self.made or self.x >= self.made) and self.x + run < self.known     # enough real audio to spin back up with
         end = self.x + (run if spin else 0)
         pos = max(0.0, self.pos0 + (end - self.edge) / RATE)
         with self.lock:                                       # keep what was heard up to here

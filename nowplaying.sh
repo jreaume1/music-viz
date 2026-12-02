@@ -56,10 +56,12 @@ row() {   # print a text row beside the record, centered (but the icon in row 1)
   save "row$n" "$s"; printf '\e[%d;%dH\e[K%s' "$n" "$TX" "$s"; }
 ctl() {   # $1 = buttons, level with the volume; $2 = time, progress bar and length, above them
   local c=$((BX + G / 2)) n; ((c > VX - 9)) && c=$((VX - 9))      # clear of the volume
+  c=$((c - 3 * SB))      # (play stays in the middle)
   mid "$1" $c $CX; save "row$VOL" "$REPLY"; n=$REPLY; len_of "$n"; REPLY=$((VX - CX - REPLY))
   locked printf '\e[%d;%dH%s%*s' "$VOL" "$CX" "$n" $((REPLY > 0 ? REPLY : 0)) ""      # (up to the volume)
   [[ -e $RUN/drag-seek ]] && return
   save "row$CTRL" "$2"; locked printf '\e[%d;%dH\e[K%s' "$CTRL" "$CX" "$2"; }
+idle_ctl() { IDLE_CTL="${D}"; ((SB)) && IDLE_CTL+=" "$'\uf0e2'"    "; IDLE_CTL+=" "$'\uf04a'"     "$'\uf04b'"     "$'\uf04e'" ${R}"; }      # the buttons, while there's nothing to control
 barw() { bw=$((G - 6 - 2 * $1)); ((bw < 5)) && bw=5; SX=$((CX + $1 + 2)); }   # progress bar between the times, each $1 wide
 fit() {   # fits everything to the pane: record and text, progress bar, volume and buttons (text without a row left is dropped)
   local h g gap=0 n; h=$(tput lines); cols=$(tput cols); ((h < 4)) && h=4
@@ -78,10 +80,11 @@ fit() {   # fits everything to the pane: record and text, progress bar, volume a
   fi
   ((w < 10)) && w=10
   CX=$((BX + 1)); SX=$CX; VX=$((BX + G / 2 + 13)); ((VX > BX + G - 17)) && VX=$((BX + G - 17))      # volume: right of the buttons
+  SB=$((VX - CX >= 22))      # room for the spinback button
   if ((BIG)); then : > "$RUN/big"      # (see musicviz-url.sh)
   else rm -f "$RUN/big"; [[ -e $RUN/under ]] && { python3 -I "$DIR/pin.py" over >/dev/null 2>&1 9>&- & }; fi
   grep -qs '^\[music-viz\]' "${XDG_CONFIG_HOME:-$HOME/.config}/kwinrulesrc" && PINNED=1 || PINNED=0      # by pin.py
-  beside "$TW" force; }
+  idle_ctl; beside "$TW" force; }
 GAP=4 TW=0      # cells between the record and the text; width of the text, 0 = no record
 beside() {   # text ($1 wide) in the middle of the panel, record to the left of it (BIG: above it)
   [[ -e $RUN/drag-rec ]] && return      # record in hand: stays where it is
@@ -247,7 +250,7 @@ sc_last_view() {   # after the SoundCloud button is clicked: show the last track
   volrow ""
   local total="-:--"; [[ $d =~ ^[0-9]+$ ]] && total=$(fmt "$d")
   barw ${#total}
-  ctl "${D} "$'\uf04a'"     "$'\uf04b'"     "$'\uf04e'" ${R}" "${D}$(printf '%*s' ${#total} 0:00)  $(printf '─%.0s' $(seq 1 $bw))  ${total}${R}"
+  ctl "$IDLE_CTL" "${D}$(printf '%*s' ${#total} 0:00)  $(printf '─%.0s' $(seq 1 $bw))  ${total}${R}"
 }
 
 while :; do
@@ -304,7 +307,7 @@ while :; do
     row 3 ""; row 4 "$b3"; row 5 "$b4"
     row 6 ""; volrow ""
     barw 4
-    ctl "${D} "$'\uf04a'"     "$'\uf04b'"     "$'\uf04e'" ${R}" "${D}-:--  $(printf '─%.0s' $(seq 1 $bw))  -:--${R}"
+    ctl "$IDLE_CTL" "${D}-:--  $(printf '─%.0s' $(seq 1 $bw))  -:--${R}"
     save last "$p"; st=""; heard=""; watch_seeks "$p"      # (Space goes on with it: panel-mouse.py, visualizer.py)
     for k in 1 2 3 4; do listen; [[ $heard == Playing ]] && break; done
     continue
@@ -629,8 +632,12 @@ while :; do
     if [[ $3 == false ]]; then printf '%s %s %s' "$OFF" "$2" "$C"
     else printf '%s %s %s' "${O}musicviz://ctl/$p?cmd=$1${E}" "$2" "${X}"; fi; }
   buttons() {
-    local pp=$'\uf04b' ok=${can_play:-true}; [[ $st == Playing ]] && pp=$'\uf04c' ok=${can_pause:-true}
-    controls="${C}$(btn previous $'\uf04a' "${can_prev:-true}")   $(btn play-pause "$pp" "$ok")   $(btn next $'\uf04e' "${can_next:-true}")${R}"; }
+    local pp=$'\uf04b' ok=${can_play:-true} sb=""; [[ $st == Playing ]] && pp=$'\uf04c' ok=${can_pause:-true}
+    if ((SB)); then      # thrown back to the start by panel-mouse.py
+      if [[ $can_seek == false || -z $len || $len -le 0 ]]; then sb="$OFF "$'\uf0e2'" $C   "
+      else sb="${O}musicviz://spinback/$p${E} "$'\uf0e2'" ${X}   "; fi
+    fi
+    controls="${C}$sb$(btn previous $'\uf04a' "${can_prev:-true}")   $(btn play-pause "$pp" "$ok")   $(btn next $'\uf04e' "${can_next:-true}")${R}"; }
   buttons
   if [[ -n $len && $len -gt 0 && ( -n $pos || -n $hold_key ) ]]; then
     lens=$((len / 1000000)); poss=${pos%.*}; poss=${poss:-0}
