@@ -7,7 +7,7 @@ nowplaying.sh saves every row it draws in <rundir>/row<N> (and the volume slot i
   - turning or scrolling the record scratches it (scratch.py)
   - with Shift, scrolling goes FAST times as far
   - any other link is opened when clicked, as kitty used to do"""
-import base64, fcntl, math, os, re, select, struct, subprocess, sys, termios, threading, time, unicodedata, urllib.parse, urllib.request
+import base64, fcntl, math, os, re, select, socket, struct, subprocess, sys, termios, threading, time, unicodedata, urllib.parse, urllib.request
 import scratch
 RUN, TX = sys.argv[1], int(sys.argv[2])           # state dir, text column
 CTRL = VOL = 8     # rows of the progress bar and the volume (see geom)
@@ -31,6 +31,9 @@ M, D = (f"\x1b[38;2;{os.environ.get(k) or v}m" for k, v in (("MUSICVIZ_MAIN", "2
 R = "\x1b[0m"
 TOKEN = re.compile(r"\x1b\]8;;(.*?)\x1b\\|\x1b\[[0-9;?]*[A-Za-z]|(.)", re.S)
 MOUSE = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
+KEY = re.compile(rb"\x1b[\[O][ABCD]")             # arrow keys, and Space and Enter: for visualizer.py
+KEYS, VISUALIZER = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM), os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "music-viz-visualizer.sock")
+KEYS.setblocking(False)
 tty = os.open("/dev/tty", os.O_RDWR)
 lock, mutex = open(os.path.join(RUN, "tty.lock"), "a"), threading.Lock()
 
@@ -309,6 +312,9 @@ def main():
             try: data = os.read(tty, 4096)
             except OSError: break
             if not data: break
+            for k in KEY.findall(data) or [k for k in (data,) if k in (b" ", b"\r", b"\n")]:
+                try: KEYS.sendto(k, VISUALIZER)
+                except OSError: pass
             buf += data; last = 0
             for m in MOUSE.finditer(buf):
                 last = m.end(); b, px, py = (int(g) for g in m.groups()[:3]); up = m.group(4) == b"m"
