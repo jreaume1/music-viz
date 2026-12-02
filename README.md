@@ -56,7 +56,7 @@ It was developed on one computer:
 - **Other desktops,** such as GNOME, Hyprland and Sway.
 - **Clicking a playlist line.** Spotify, SoundCloud and YouTube playlists have all been detected while playing, but the links haven't been clicked.
 - **Scratching on plain PulseAudio.** It was made on PipeWire, and has had its scripted checks mostly on Spotify.
-- **The newest parts.** The current layout, the close icon and the visualizers other than cava have had little or no testing.
+- **The package's close icon, and opening apps over the fullscreen panel.** The author uses a separate version of these two. The package's haven't been run.
 - **The Arch package.** It hasn't been built or run on Arch by the author.
 
 The panel was developed and used on this computer, but some parts are newer. `--pin`, `--unpin` and popping out have been checked with a plain kitty window in a separate KWin 6.8 session, and the config file with a stand-in for kitty. If you try any of this, please [open an issue](https://github.com/jreaume1/music-viz/issues) and say how it went.
