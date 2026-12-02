@@ -182,7 +182,7 @@ music-viz --pin bottom-right    # or bottom-left, top-left, top-right
 music-viz --unpin               # a running panel becomes a normal window again
 ```
 
-A pinned panel stays below other windows, shows on every desktop, and has no titlebar or taskbar entry.
+A pinned panel stays below other windows, shows on every desktop, and has no titlebar or taskbar entry. It doesn't take the keyboard focus when it starts, only when you click it.
 
 - **Changed the size in your config?** Run `--pin` again.
 - **Nothing happened?** Log out and back in.
@@ -215,7 +215,8 @@ On Plasma, the icon at the top right of the panel keeps it in view. It works whe
 | Previous, play/pause, next | Click to control playback | | |
 | Icon at the top right (Plasma) | Click to [pop the panel out](#pop-it-out) or put it back | | |
 | Cross at the top right (while pinned) | Click to close the panel | | |
-| Visualizer | Left click for the next one, right click for the one before | | |
+| Visualizer | Click to open the menu | The next one or the one before | |
+| Arrows and menu button under the visualizer | Click to cycle or open the menu | | |
 
 Scrolling up goes forward or louder. A title, artist, album or playlist that doesn't fit slides back and forth.
 
@@ -232,7 +233,20 @@ Players can't play backwards or at other speeds, so the panel plays back audio i
 
 ## Visualizers
 
-Click the visualizer to switch. The panel remembers your choice. After cava come:
+The bar under the visualizer has arrows to cycle and a button for the menu, which lists them all. The panel remembers your choice.
+
+With the keyboard, click the panel first so it has the focus:
+
+| Keys | Player or visualizer | Menu |
+|---|---|---|
+| Right, Down | Next visualizer | Move |
+| Left, Up | The one before | Move |
+| Space, Enter | Next visualizer | Pick |
+| Escape | | Close |
+
+A panel pinned with an older version can't take the focus: run `music-viz --pin` again. The menu's arrow keys, Space and Enter, and the new pin rule haven't been tested by the author.
+
+After cava come:
 
 - **Spectrum:** linear, dB, left/right balance, spectrogram
 - **Waveform:** short, long, envelope
