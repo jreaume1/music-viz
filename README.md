@@ -1,4 +1,4 @@
-# music-viz
+# nowplaying
 
 **A now-playing panel for your Linux desktop.** Your album art spins on a vinyl record, the track info and controls are clickable, and a visualizer moves along underneath: [cava](https://github.com/karlstav/cava), or one of 16 others. It all runs inside a [kitty](https://sw.kovidgoyal.net/kitty/) terminal window called **Needle Drop**.
 
