@@ -29,7 +29,7 @@ Recommended extras:
 sudo pacman -S --needed ttf-firacode-nerd qt6-tools pipewire-pulse
 ```
 
-Then start it with `music-viz`, or **Music Viz** in your app menu. Resize the window to about 1008x490 to match the screenshot.
+Then start it with `music-viz`, or **Music Viz** in your app menu. It opens at 1008x490, like the screenshot; see [Customize](#customize).
 
 The steps below are optional. Without them you still get track info, controls, the record and the visualizer.
 
@@ -86,21 +86,40 @@ Without it, clicking a Spotify track, artist or album opens your browser. With i
 
 Already use Spicetify? Run `spicetify apply` instead of `spicetify backup apply`. After a Spotify update, run `spicetify backup apply` again. See the [Spicetify docs](https://spicetify.app/docs/getting-started) for other setups.
 
-## Pin it to the desktop (KDE Plasma)
+## Customize
 
-System Settings > Window Management > Window Rules > Add New:
+```sh
+mkdir -p ~/.config/music-viz
+cp /usr/share/music-viz/config.example ~/.config/music-viz/config
+```
 
-| Property | Value |
+Edit that file, then restart `music-viz`. Package updates don't touch it.
+
+| Setting | Default |
 |---|---|
-| Window class (substring) | `pinned-music` |
-| Position, size | your choice, for example `1552,890` and `1008x490` on a 2560x1440 screen |
-| Keep below other windows | Yes |
-| No titlebar and frame | Yes |
-| Skip taskbar, pager and switcher | Yes |
-| Accept focus | No |
-| Virtual desktop | All desktops |
+| `width`, `height` | `1008`, `490` (pixels) |
+| `font`, `font_size` | `FiraCode Nerd Font`, `12` |
+| `opacity` | `0.6` (0 to 1) |
+| `background` | `#202020` |
+| `main_color` | `#ff5ef1` (title and bars) |
+| `accent_color` | `#5ef1ff` (artist and buttons) |
+| `dim_color` | `#78788c` (other text) |
+| `bar_colors` | six colors, bottom of the visualizer to the top |
 
-Set each to **Force**.
+An invalid value is reported in the terminal and the default is used.
+
+## Pin it to the desktop
+
+By default it opens as a normal window that you can move and resize. On KDE Plasma, pin it to a corner of your primary screen:
+
+```sh
+music-viz --pin bottom-right   # or top-left, top-right, bottom-left
+music-viz --unpin
+```
+
+Pinned means fixed in place, below other windows, on all desktops, with no titlebar or taskbar entry. It uses `width` and `height` from your config; run `--pin` again after changing them. Your previous window rules are saved as `~/.config/kwinrulesrc.bak-music-viz`. If it doesn't take effect, log out and back in. For any other position, edit the rule in System Settings > Window Management > Window Rules.
+
+On other desktops, use your window manager's own rules with the window class / app ID `pinned-music`.
 
 ## Controls
 
@@ -123,7 +142,10 @@ Set each to **Force**.
 
 | File | Purpose |
 |---|---|
-| `music-viz` | Starts the relay and the kitty window |
+| `music-viz` | Reads the config, starts the relay and the kitty window |
+| `pin.py` | `--pin` and `--unpin` |
+| `cava-loop.sh` | Keeps the visualizer running |
+| `config.example` | Settings and their defaults |
 | `nowplaying.sh` | Draws the panel |
 | `panel-mouse.py` | Mouse clicks, drags and scrolling |
 | `musicviz-url.sh`, `focus-app.sh`, `spotify-open.sh` | Act on clicked links |

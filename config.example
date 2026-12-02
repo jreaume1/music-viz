@@ -1,0 +1,20 @@
+# music-viz settings. Copy to ~/.config/music-viz/config, then restart music-viz.
+# Delete a line (or comment it out) to keep the default shown here.
+
+# Window size in pixels
+width = 1008
+height = 490
+
+# Terminal look
+font = FiraCode Nerd Font
+font_size = 12
+opacity = 0.6
+background = #202020
+
+# Panel colors: title and bars, artist and buttons, dim text
+main_color = #ff5ef1
+accent_color = #5ef1ff
+dim_color = #78788c
+
+# Visualizer colors, bottom to top: exactly six, separated by spaces
+bar_colors = #5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a

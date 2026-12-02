@@ -3,7 +3,8 @@
 Same line and dot as the text version (━━●──), but the dot can sit on any pixel. 9x1 cells of 10x20 px."""
 import os, struct, sys, zlib
 W, H, R, CY, SS = 90, 20, 4.9, 10.5, 8       # size, dot radius and centre, samples per pixel and axis
-PINK, GREY = (255, 94, 241), (120, 120, 140)
+color = lambda k, v: tuple(int(n) for n in (os.environ.get(k) or v).split(";"))
+PINK, GREY = color("MUSICVIZ_MAIN", "255;94;241"), color("MUSICVIZ_DIM", "120;120;140")
 HEAVY, LIGHT = (9, 12), (9, 11)              # pixel rows of the line left and right of the dot
 
 def pixels(v):

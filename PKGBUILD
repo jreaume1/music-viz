@@ -9,7 +9,8 @@ makedepends=('git')
 provides=('music-viz')
 conflicts=('music-viz')
 depends=('bash' 'kitty' 'cava' 'playerctl' 'imagemagick' 'ffmpeg' 'python' 'curl' 'libpulse' 'procps-ng' 'systemd' 'xdg-utils')
-optdepends=('ttf-firacode-nerd: font used by the original'
+optdepends=('libkscreen: --pin on KDE Plasma'
+            'ttf-firacode-nerd: font used by the original'
             'qt6-tools: raise app windows on KDE Plasma'
             'pipewire-pulse: audio capture and volume on PipeWire'
             'firefox: SoundCloud and YouTube buttons'
@@ -29,7 +30,7 @@ package() {
   install -Dm755 music-viz "$pkgdir/usr/bin/music-viz"
   install -d "$share"
   install -m755 ./*.sh ./*.py "$share/"
-  install -m644 ./*.js cava.conf session.conf "$share/"
+  install -m644 ./*.js cava.conf session.conf config.example "$share/"
   install -Dm644 music-viz.desktop "$pkgdir/usr/share/applications/music-viz.desktop"
   install -Dm644 README.md "$pkgdir/usr/share/doc/music-viz/README.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

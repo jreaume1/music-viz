@@ -3,7 +3,7 @@
 # Works with any MPRIS player: Spotify, browsers (SoundCloud/YouTube), VLC...
 DIR=$(dirname "$(readlink -f "$0")")
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz; mkdir -p "$CACHE"
-C=$'\e[38;2;94;241;255m'; M=$'\e[38;2;255;94;241m'; D=$'\e[38;2;120;120;140m'
+C=$'\e[38;2;'${MUSICVIZ_ACCENT:-94;241;255}m; M=$'\e[38;2;'${MUSICVIZ_MAIN:-255;94;241}m; D=$'\e[38;2;'${MUSICVIZ_DIM:-120;120;140}m
 B=$'\e[1m'; R=$'\e[0m'
 PAUSE_IDLE=15      # seconds paused before the panel falls back to the "Nothing playing" view
 IMG_W=12; IMG_H=6; TX=$((IMG_W + 6))          # record box (cells) and text column
@@ -11,7 +11,7 @@ printf '\e[?25l\e[2J'; trap 'printf "\e[?25h"; clear_img; clear_bar' EXIT
 REC_ID=7001 BAR_ID=7002                       # kitty image ids: the record and the volume bar (panel-mouse.py)
 clear_img() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $REC_ID; }
 clear_bar() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $BAR_ID; }
-VOLBAR=$CACHE/volbar; [[ -f $VOLBAR/100.png ]] || python3 "$DIR/make-volbar.py" "$VOLBAR" 2>/dev/null
+VOLBAR=${MUSICVIZ_VOLBAR:-$CACHE/volbar}; [[ -f $VOLBAR/100.png ]] || python3 "$DIR/make-volbar.py" "$VOLBAR" 2>/dev/null
 redraw=1; trap 'redraw=1' WINCH
 # mouse: panel-mouse.py drags the volume/progress bars and opens clicked links. It finds what is
 # where from the rows saved in $RUN, and keeps us off a bar being dragged with $RUN/drag-<vol|seek>.
