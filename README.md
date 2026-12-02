@@ -59,6 +59,7 @@ It was developed on one computer:
 - **Switching to open tabs** with the browser script or Plasma Integration. Both have only been checked with simulated tabs. Switching through the browser itself has been run once, with YouTube in Firefox.
 - **Scratching on plain PulseAudio.** It was made on PipeWire, and has had its scripted checks mostly on Spotify.
 - **The package's close icon, and opening apps over the fullscreen panel.** The author uses a separate version of these two. The package's haven't been run.
+- **macOS.** See [Install on macOS](#install-on-macos).
 - **The Arch package.** It hasn't been built or run on Arch by the author.
 
 The panel was developed and used on this computer, but some parts are newer. `--pin`, `--unpin` and popping out have been checked with a plain kitty window in a separate KWin 6.8 session, and the config file with a stand-in for kitty. If you try any of this, please [open an issue](https://github.com/jreaume1/music-viz/issues) and say how it went.
@@ -84,7 +85,33 @@ That's all you need. The two add-ons below are optional.
 
 ## Install on macOS
 
-Experimental, and not tested yet. See [MACOS.md](MACOS.md).
+**Experimental:** it hasn't been compiled or run on a Mac by the author. It's on the `macos` branch.
+
+You need [Homebrew](https://brew.sh), which also installs Apple's command line tools. The visualizer, and scratching the song, need macOS 14.4 or later.
+
+1. In Terminal, get it and install it:
+
+   ```sh
+   git clone -b macos https://github.com/jreaume1/music-viz
+   cd music-viz
+   mac/install.sh
+   ```
+
+   The script installs what the panel uses with Homebrew, including kitty and the font, and builds a small helper for sound. Keep the folder: the panel runs from it. Its path can't have spaces in it.
+
+2. Play something and run `music-viz`. Close the window to stop it.
+
+3. Allow what macOS asks for the first time: **music-viz** to record your Mac's audio (for the visualizer and scratching), and **Terminal** to control Spotify, Music or your browser (to see what plays and control it).
+
+   If the visualizer stays flat, open **System Settings > Privacy & Security > Screen & System Audio Recording**. Under **System Audio Recording Only**, click **+** and choose `mac/build/music-viz.app` in the folder you cloned. Then restart the panel.
+
+4. For your own [settings](#customize), copy `config.example` from that folder to `~/.config/music-viz/config`.
+
+Spotify and Music can do everything, including the volume. Other apps show up one at a time, as in macOS's own Now Playing. [YouTube and SoundCloud](#soundcloud-and-youtube) need the browser scripts for their volume. Pinning and popping out are for KDE Plasma only.
+
+To update, run `git pull` and `mac/install.sh` in that folder. If something doesn't work, play a song, run `music-viz --check` and [open an issue](https://github.com/jreaume1/music-viz/issues) with what it prints. Look through it first: it shows what's playing, and its paths can have your user name in them.
+
+[MACOS.md](MACOS.md) has the details: permissions, players, what's missing and how to uninstall.
 
 ## Optional add-ons
 

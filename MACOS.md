@@ -61,7 +61,7 @@ If the first one never shows up, or the visualizer stays flat: open **System Set
 
 ## Reporting a problem
 
-Play a song, then run this and send what it prints. It includes the title of what's playing.
+Play a song, then run this and send what it prints. Look through it first: it shows what's playing, and its paths can have your user name in them.
 
 ```sh
 music-viz --check
