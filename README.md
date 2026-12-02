@@ -144,7 +144,7 @@ When a song plays from a playlist, the panel shows its name above the source lin
 | YouTube, in Firefox | Nothing; the same script adds more names | Opens it in a new tab. Mixes jump to the playing tab |
 
 - **Spotify:** playlists and Liked Songs. Albums have their own line.
-- **SoundCloud:** sets and playlists. An album that's already on the album line isn't repeated. A private set shows the name from its address, and a personal mix shows as "SoundCloud playlist".
+- **SoundCloud:** sets and playlists. Albums and EPs are shown on the album line instead. A private set shows the name from its address, and a personal mix shows as "SoundCloud playlist".
 - **YouTube:** playlists, albums, mixes, Watch later and Liked videos. Public names are looked up on YouTube. Private playlists and mixes get their name from the page through the script; without it they show as "Playlist" or "Mix".
 
 ## Customize

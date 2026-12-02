@@ -364,13 +364,20 @@ while :; do
     fi
     if [[ -z $pl_page ]]; then pl_name=""
     elif [[ -z $pl_name ]]; then
-      plf=$CACHE/links/pl-$(printf '%s' "$pl_page" | md5sum | cut -c1-16)
-      if [[ -s $plf ]]; then read -r pl_name < "$plf"
+      [[ $sname == SoundCloud ]] && plf=set || plf=pl; pl_type=""
+      plf=$CACHE/links/$plf-$(printf '%s' "$pl_page" | md5sum | cut -c1-16)
+      if [[ -s $plf ]]; then { read -r pl_name; read -r pl_type; } < "$plf"
       elif ((EPOCHSECONDS - $(stat -c %Y "$plf.try" 2>/dev/null || echo 0) > 600)); then      # ask every 10 minutes at most
         mkdir -p "$CACHE/links"; touch "$plf.try"
-        ( out=$("$DIR/uploader.sh" "${sname}List" "$pl_page"); [[ -n $out ]] && printf '%s\n' "$out" > "$plf" ) &
+        ( out=$("$DIR/uploader.sh" "${sname}List" "$pl_page"); if [[ -n $out ]]; then printf '%s\n' "$out" > "$plf"; else touch "$plf.no"; fi ) &
       fi
-      pl_name=${pl_name:-$pl_else}
+      if [[ -n $pl_name && -n $pl_type ]]; then      # an album / EP: goes on the album line
+        typ=${pl_type^^}; [[ $typ == ALBUM ]] && typ=Album
+        album=$pl_name; [[ ${album^^} != *"${typ^^}"* ]] && album+=" · $typ"
+        l_url=$pl_url; sc_alb_url=$pl_page; pl_name=""
+      elif [[ $sname != SoundCloud || -s $plf || -e $plf.no ]] || ((EPOCHSECONDS - $(stat -c %Y "$plf.try" 2>/dev/null || echo 0) > 12)); then
+        pl_name=${pl_name:-$pl_else}      # (SoundCloud: no line until it's known which of the two it is)
+      fi
     fi
   fi
   if [[ $sname == SoundCloud && $st == Playing ]] && ((!generic)); then   # remember it (see sc_last_view)

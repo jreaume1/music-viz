@@ -2,7 +2,8 @@
 # uploader.sh <YouTube|SoundCloud> <page-url> <title> <artist>
 # Prints 6 lines (empty if unknown):
 #   uploader-url / track-url / duration-seconds / album-title / album-url / album-type
-# uploader.sh <YouTubeList|SoundCloudList> <page-url>   prints the playlist's name (nothing if unknown)
+# uploader.sh <YouTubeList|SoundCloudList> <page-url>   prints the playlist's name (nothing if unknown),
+#                                                      then album, ep, ... if it's one of those (SoundCloud)
 src=$1 page=$2 title=$3 artist=$4
 UA='Mozilla/5.0'
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz
@@ -27,7 +28,8 @@ sc_api() { # $1 = path?query  (retries once with a fresh client id)
 }
 
 name() { python3 -Ic 'import json,sys,unicodedata
-print("".join(c for c in json.load(sys.stdin).get("title") or "" if unicodedata.category(c)[0] != "C")[:120].strip())' 2>/dev/null; }
+d=json.load(sys.stdin); t="".join(c for c in d.get("title") or "" if unicodedata.category(c)[0] != "C")[:120].strip()
+if t: print(t); print(d.get("set_type") or ("album" if d.get("is_album") else ""))' 2>/dev/null; }
 
 case $src in
   YouTubeList)    curl -fsS --max-time 10 "https://www.youtube.com/oembed?format=json&url=$(enc "$page")" 2>/dev/null | name ;;
