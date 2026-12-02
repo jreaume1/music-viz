@@ -12,6 +12,8 @@
   /vol?host=    -> "<percent> <muted>" of the page on that host: the playing one, else the last to play
   /setvol?host=&pct=  asks that page to change its volume. Needs an X-Music-Viz header: other
                 websites can't send one here, so only the panel can change the volume
+  /focus?host=  asks that page to bring its tab to the front (needs the header too); the reply is its browser,
+                or nothing if there's no such page or its script is too old to do it
   /src?id=&from=&fname=  that page says which playlist it plays from: path of the set (SoundCloud) or list id
                 (YouTube), and its name if known. Needs an X-Music-Viz header, like /setvol
   /from?host=   -> those two, one per line, for the page /vol would take. Needs the header too
@@ -44,7 +46,14 @@ def getfrom(host):
         p = find(host)
         return f'{p.get("source", "")}\n{p.get("name", "")}' if p else ""
 
-def report(q):
+def focus(host):
+    with lock:
+        p = find(host) if host else None
+        if not p or p["top"] or not p["focus"]: return ""      # (embedded in another site: not its tab)
+        p["want"] = "focus"; lock.notify_all()
+        return p["focus"]
+
+def report(q, agent=""):
     """A page reports its volume; returns the change it should make, if any."""
     one = lambda k: q.get(k, [""])[0]
     pid, host, vol, now = one("id"), one("host"), one("vol"), time.time()
@@ -54,6 +63,8 @@ def report(q):
         p = pages.setdefault(pid, {"playing": False, "when": 0, "want": "", "hold": 0})
         if one("playing") == "1" or p["playing"]:          # when: start of playing, or when it stopped
             if one("playing") != "1" or not p["playing"]: p["when"] = now
+        can = one("f") == "1" and re.search(r"Firefox|Chrome", agent)
+        p["focus"] = {"Firefox": "firefox", "Chrome": "chrom"}[can.group()] if can else ""
         p.update(host=host, top=one("top"), seen=now, playing=one("playing") == "1")
         if now > p["hold"]: p.update(vol=int(vol), muted=int(one("muted") == "1"))
         return "" if one("w") == "0" else take(p)
@@ -124,7 +135,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.reply(f"{path}\n{name}" if self.headers.get("X-Music-Viz") and time.time() - when < 10 else "")
         if u.path == "/alive":
             return self.reply("1" if time.time() - seen.get(ch, 0) < 3 else "0")
-        if u.path == "/page": return self.reply(report(q))
+        if u.path == "/page": return self.reply(report(q, self.headers.get("User-Agent", "")))
         if u.path == "/want":
             try: return self.reply(wait_want(q.get("id", [""])[0]))
             except OSError: return            # the page went away meanwhile
@@ -133,6 +144,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if self.headers.get("X-Music-Viz"): source(q)
             return self.reply("")
         if u.path == "/from": return self.reply(getfrom(host) if self.headers.get("X-Music-Viz") else "")
+        if u.path == "/focus": return self.reply(focus(host) if self.headers.get("X-Music-Viz") else "")
         if u.path == "/setvol":
             return self.reply(setvol(host, q.get("pct", [""])[0]) if self.headers.get("X-Music-Viz") else "")
         if u.path in ("/soundcloud-nav.user.js", "/page-volume.user.js"):

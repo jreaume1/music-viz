@@ -8,6 +8,7 @@ exec 2>>"${XDG_CACHE_HOME:-$HOME/.cache}/music-viz/click.log"; echo "$(date +%T)
 #   musicviz://vol/<player>?pct=<0-100>&site=<sc|yt|>
 #   musicviz://launch/spotify|soundcloud|youtube|elisa|firefox
 #   musicviz://pop/toggle|close
+#   musicviz://view/player|visualizer       only show that half of the panel (again: both)
 #   musicviz://reveal/<player>?path=<file or dir/>
 #   musicviz://scnav/<player>?cmd=track|artist&url=<fallback>&hint=<title>
 url=$1; D=$(dirname "$(readlink -f "$0")")
@@ -59,6 +60,12 @@ case $action in
     # userscript not installed / tab not found: old behaviour (new tab)
     [[ -n $fallback ]] && exec "$0" "musicviz://open/$player?url=$(python3 -Ic 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$fallback")"
     exec "$0" "musicviz://focus/$player?hint=$(param hint)" ;;
+  view)
+    [[ -n ${KITTY_LISTEN_ON-} ]] || exit
+    case $player in player) title=nowplaying ;; visualizer) title=cava ;; *) exit ;; esac      # (see session.conf)
+    k() { kitten @ --to "$KITTY_LISTEN_ON" "$@" >/dev/null; }
+    if [[ $(cat "$run/view" 2>/dev/null) == "$player" ]]; then rm -f "$run/view"; k goto-layout splits
+    else printf '%s' "$player" > "$run/view"; k focus-window --match "title:^$title\$"; k goto-layout stack; fi ;;
   pop)    # top right icons: close the panel; pop it out / put it back
     if [[ $player == close ]]; then
       pid=$(cat "$run/kitty" 2>/dev/null)
@@ -72,8 +79,11 @@ case $action in
         if pgrep -f 'com.spotify.Client|/spotify( |$)' >/dev/null && busctl --user list | grep -q org.mpris.MediaPlayer2.spotify; then
           exec "$D/focus-app.sh" spotify
         fi
+        "$D/focus-tab.py" spotify && exit      # its web player
         if command -v spotify >/dev/null; then setsid -f spotify >/dev/null 2>&1; else setsid -f flatpak run com.spotify.Client >/dev/null 2>&1; fi ;;
-      soundcloud)   # open the last played track's page; the panel shows its details
+      soundcloud)   # its tab, else open the last played track's page; the panel shows its details
+        "$D/focus-tab.py" soundcloud && exit
+        [[ $(curl -fs --max-time 0.5 "http://127.0.0.1:8974/alive?ch=sc") == 1 ]] && exec "$D/focus-app.sh" firefox soundcloud
         mvc=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz; touch "$mvc/sc-load"
         sc=$(sed -n 4p "$mvc/sc-last" 2>/dev/null); [[ $sc == https://soundcloud.com/* ]] || sc=https://soundcloud.com/discover
         setsid -f firefox --new-tab "$sc" >/dev/null 2>&1; sleep 0.8; exec "$D/focus-app.sh" firefox ;;
@@ -81,7 +91,8 @@ case $action in
                   exec "$D/focus-app.sh" elisa ;;
       firefox)    pgrep -x firefox >/dev/null || { setsid -f firefox >/dev/null 2>&1; sleep 0.8; }
                   exec "$D/focus-app.sh" firefox ;;
-      youtube)    setsid -f firefox --new-tab https://www.youtube.com/ >/dev/null 2>&1; sleep 0.8; exec "$D/focus-app.sh" firefox ;;
+      youtube)    "$D/focus-tab.py" youtube && exit
+                  setsid -f firefox --new-tab https://www.youtube.com/ >/dev/null 2>&1; sleep 0.8; exec "$D/focus-app.sh" firefox ;;
     esac ;;
   reveal) # local file -> show it in Dolphin; folder (trailing /) -> open it
     path=$(param path)

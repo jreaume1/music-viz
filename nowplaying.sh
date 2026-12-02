@@ -13,7 +13,7 @@ clear_img() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $REC_ID; }
 clear_bar() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $BAR_ID; }
 SEEKBAR=${MUSICVIZ_SEEKBAR:-$CACHE/seekbar}
 VOLBAR=${MUSICVIZ_VOLBAR:-$CACHE/volbar}; [[ -f $VOLBAR/100.png ]] || python3 "$DIR/make-volbar.py" "$VOLBAR" 2>/dev/null
-redraw=1; trap 'redraw=1' WINCH
+redraw=1; trap 'redraw=1' WINCH      # taken into fresh when a pass starts, so that a resize during one counts for the next
 # mouse: panel-mouse.py drags the volume/progress bars and opens clicked links. It finds what is
 # where from the rows saved in $RUN, and keeps us off a bar being dragged with $RUN/drag-<vol|seek>.
 RUN=${XDG_RUNTIME_DIR:-/tmp}/music-viz-panel; mkdir -p -m 700 "$RUN"; rm -f "$RUN"/*; declare -A saved
@@ -26,7 +26,7 @@ mouse_pid=""
 mouse_on() { [[ -n $mouse_pid ]] && kill -0 "$mouse_pid" 2>/dev/null && return
   python3 "$DIR/panel-mouse.py" "$RUN" "$TX" </dev/tty 2>>"$CACHE/mouse.log" 9>&- & mouse_pid=$!; }
 save() { [[ ${saved[$1]-} == "$2" ]] || { saved[$1]=$2; printf '%s' "$2" > "$RUN/$1"; }; }
-trap 'kill $mouse_pid 2>/dev/null; wait $mouse_pid 2>/dev/null; printf "\e[?1002l\e[?1016l\e[?25h"; clear_img; clear_bar; seek_on=1; clear_seek' EXIT
+trap 'kill $mouse_pid $sk_pid 2>/dev/null; wait $mouse_pid 2>/dev/null; printf "\e[?1002l\e[?1016l\e[?25h"; clear_img; clear_bar; seek_on=1; clear_seek' EXIT
 shown=""                                        # what image is currently placed
 
 # OSC 8 hyperlink: clickable in kitty. $1=url $2=visible text
@@ -35,18 +35,19 @@ urlenc() { local s=$1 o="" c i; for ((i = 0; i < ${#s}; i++)); do c=${s:i:1}
   case $c in [a-zA-Z0-9.~_-]) o+=$c ;; *) o+=$(printf '%%%02X' "'$c") ;; esac; done; printf '%s' "$o"; }
 # Marquee: if text is wider than $2, slide back and forth through it (driven by $tick)
 scroll() {
-  local t=$1 w=$2 n=${#1} P=6 o x off
+  local t=$1 w=$2 n=${#1} P=6 V=2 o s x off      # P: ticks it rests at each end, V: characters per tick
   ((n <= w)) && { printf '%s' "$t"; return; }
-  o=$((n - w)); x=$((tick % (2 * o + 2 * P)))
+  o=$((n - w)); s=$(((o + V - 1) / V)); x=$((tick % (2 * s + 2 * P)))
   if ((x < P)); then off=0
-  elif ((x < P + o)); then off=$((x - P))
-  elif ((x < 2 * P + o)); then off=$o
-  else off=$((o - (x - 2 * P - o))); fi
+  elif ((x < P + s)); then off=$(((x - P) * V))
+  elif ((x < 2 * P + s)); then off=$o
+  else off=$((o - (x - 2 * P - s) * V)); ((off < 0)) && off=0; fi
   printf '%s' "${t:off:w}"
 }
 LAST=$CACHE/last-player; last_p=""; [[ -f $LAST ]] && read -r last_p < "$LAST"      # survives restarts
-rec_since=0; tick=0; last_title=""; paused_key=""; paused_since=0; est_key=""; est_ms=0; est_last=""; hold_key=""
-fmt() { local s=${1%.*}; s=${s:-0}; printf '%d:%02d' $((s/60)) $((s%60)); }
+rec_of=""; rec_since=0; rec_held=""; rec_sync=0; tick=0; last_title=""; paused_key=""; paused_since=0; est_key=""; est_ms=0; est_last=""; hold_key=""
+fmt() { local s=${1%.*}; s=${s:-0}      # 3:47, from an hour on 2:37:47
+  if ((s >= 3600)); then printf '%d:%02d:%02d' $((s/3600)) $((s/60%60)) $((s%60)); else printf '%d:%02d' $((s/60)) $((s%60)); fi; }
 len_of() { local s=${1//$'\e]8;;'*([!$'\e'])$'\e\\'/}; s=${s//$'\e['*([0-9;])m/}; REPLY=${#s}; }   # without links and colors
 mid() { len_of "$1"; local n=$(($2 - REPLY / 2 - $3)); printf -v REPLY '%*s%s' $((n > 0 ? n : 0)) "" "$1"; }   # centered on column $2, starting from column $3
 row() {   # print a text row beside the record, centered (but the icon in row 1)
@@ -97,11 +98,16 @@ beside() {   # text ($1 wide) in the middle of the panel, record to the left of 
   save geom "$g"; icon_row; }
 widest() {   # width of the longest of these lines, with their icons
   local s; REPLY=0; for s; do ((${#s} + 3 > REPLY)) && REPLY=$((${#s} + 3)); done; }
-icon_row() {   # top right: pop out / put back (pin.py), and close while it's pinned
-  [[ -n ${MUSICVIZ_POP-} ]] || return 0
-  if [[ -e $RUN/popped ]]; then row 1 "$(printf '%*s' $((cols - TX - 3)) '')${D}$(link musicviz://pop/toggle $'\uf08d')${R}"
-  elif ((!PINNED)); then row 1 "$(printf '%*s' $((cols - TX - 3)) '')${D}$(link musicviz://pop/toggle $'\uf08e')${R}"
-  else row 1 "$(printf '%*s' $((cols - TX - 7)) '')${D}$(link musicviz://pop/toggle $'\uf08e')   $(link musicviz://pop/close $'\uf00d')${R}"; fi; }
+icon_row() {   # top right: hide / show the visualizer, pop out / put back (pin.py), and close while it's pinned
+  local i="" n=0 c=$D
+  if [[ -n ${KITTY_LISTEN_ON-} ]]; then [[ -s $RUN/view ]] && c=$C; i="$c$(link musicviz://view/player $'\uf080')$D"; n=1; fi
+  if [[ -n ${MUSICVIZ_POP-} ]]; then
+    ((n)) && i+="   "
+    if [[ -e $RUN/popped ]]; then i+=$(link musicviz://pop/toggle $'\uf08d'); n=$((n + 1))
+    elif ((!PINNED)); then i+=$(link musicviz://pop/toggle $'\uf08e'); n=$((n + 1))
+    else i+="$(link musicviz://pop/toggle $'\uf08e')   $(link musicviz://pop/close $'\uf00d')"; n=$((n + 2)); fi
+  fi
+  ((n)) && row 1 "$(printf '%*s' $((cols - TX + 1 - 4 * n)) '')${D}$i${R}"; return 0; }
 # volume slot: 16 cells to the right of the transport buttons ("" clears it)
 # $2 = volume whose picture goes over the bar, "" for none
 volrow() { [[ -e $RUN/drag-vol ]] && return; save vol "$1"
@@ -130,6 +136,47 @@ track_seek() {   # $1 = position in ms, measured at $pos_at
   elif [[ $st == Playing ]]; then got=$((got + (want - got) / 8)); fi
   disp_key="$p|$title"; disp_ms=$got; disp_at=$now; disp_st=$st
 }
+# YouTube in Firefox: a moment after a seek, its position (0 from then on) and length are gone. Until they're back, it's
+# counted on from the last one known, and from the seeks the browser tells of (Seeked)
+sk=""; sk_pid=""; sk_for=""; sk_ms=""; sk_at=0; kp_key=""; kp_ms=0; kp_at=0; kp_st=""
+POS=${XDG_RUNTIME_DIR:-$CACHE}/music-viz-pos      # the same (and the length), for when the panel is started again
+if [[ -f $POS ]]; then mapfile -t f < "$POS"
+  if [[ "${f[2]} ${f[3]}" =~ ^[0-9]+\ [0-9]{13}$ ]] && ((${EPOCHREALTIME%[.,]*} - f[3] / 1000 < 600)); then
+    kp_key=${f[0]} kp_ms=${f[2]} kp_at=${f[3]} kp_st=${f[4]}
+    [[ ${f[1]} =~ ^[0-9]+$ ]] && { len_key=$kp_key; len_last=${f[1]}; }
+  fi
+fi
+watch_seeks() {   # $1 = browser, "" for none
+  [[ $1 == "$sk_for" ]] && return
+  [[ -n $sk_pid ]] && { kill "$sk_pid" 2>/dev/null; exec {sk}<&-; }
+  sk_pid=""; sk_for=$1; sk_ms=""
+  [[ -n $1 ]] && command -v gdbus >/dev/null || return 0
+  exec {sk}< <(exec gdbus monitor --session --dest "org.mpris.MediaPlayer2.$1" --object-path /org/mpris/MediaPlayer2 2>/dev/null 9>&-); sk_pid=$!; }
+heard=""; re_status="'PlaybackStatus': <'([A-Za-z]+)'>"      # what the player says it does now
+hear() {   # $1 = a line of it
+  if [[ $1 =~ Seeked\ \(int64\ ([0-9]+) ]]; then sk_ms=$((BASH_REMATCH[1] / 1000)); sk_at=${EPOCHREALTIME/./}; sk_at=${sk_at:0:-3}
+  elif [[ $1 =~ $re_status ]]; then heard=${BASH_REMATCH[1]}; fi; }
+heard_seeks() {
+  [[ -n $sk_pid ]] || return 0
+  local l; while read -r -t 0.01 -u "$sk" l; do hear "$l"; done; return 0; }
+listen() {   # waits 0.25 s, or until the player does something else than $st
+  local l t rc end=$((${EPOCHREALTIME/[.,]/} + 250000))
+  while t=$((end - ${EPOCHREALTIME/[.,]/})); ((t > 0)); do
+    printf -v t '0.%06d' "$t"
+    [[ -n $sk_pid ]] || { sleep "$t"; return 0; }
+    read -r -t "$t" -u "$sk" l; rc=$?
+    if ((rc == 0)); then hear "$l"; [[ -n $heard && $heard != "$st" ]] && return 0
+    elif ((rc <= 128)); then exec {sk}<&-; sk_pid=""; sk_for=""; fi      # gone: started again by watch_seeks
+  done; return 0; }
+keep_pos() {   # $1 = length the browser gave; changes pos (read at $pos_at) if it's gone
+  local ms=0 f sp; [[ $pos =~ ^([0-9]+)([.]([0-9]+))?$ ]] && { f=${BASH_REMATCH[3]}000; ms=$((BASH_REMATCH[1] * 1000 + 10#${f:0:3})); }
+  if [[ $1 =~ ^[1-9][0-9]*$ ]] || ((ms >= 1000)); then kp_key="$p|$title"; kp_ms=$ms; kp_at=$pos_at; kp_st=$st; sk_ms=""; return; fi
+  [[ $kp_key == "$p|$title" ]] || return
+  [[ $kp_st == Playing ]] && kp_ms=$((kp_ms + pos_at - kp_at)); kp_at=$pos_at; kp_st=$st
+  if [[ -f $CACHE/seek-$p ]]; then read -r sp < "$CACHE/seek-$p"; rm -f "$CACHE/seek-$p"; [[ $sp =~ ^[0-9]+$ ]] && kp_ms=$((sp * 1000)); fi      # from this panel
+  if [[ -n $sk_ms ]]; then kp_ms=$sk_ms; sk_ms=""; [[ $st == Playing ]] && kp_ms=$((kp_ms + pos_at - sk_at)); fi
+  [[ $len =~ ^[0-9]+$ ]] && ((kp_ms > len / 1000)) && kp_ms=$((len / 1000))
+  printf -v pos '%d.%03d' $((kp_ms / 1000)) $((kp_ms % 1000)); }
 pick_player() {   # the one playing, else always the one that played last (if it's still open)
   local p s paused="" last=""
   for p in $(playerctl -l 2>/dev/null); do
@@ -142,16 +189,38 @@ pick_player() {   # the one playing, else always the one that played last (if it
 }
 # not `icat --clear`/auto-detect: those ask the terminal, and panel-mouse.py reads the replies
 place() { locked place_ "$1"; }
+# The record's gif turns while the music plays and stops where it is when that's paused
+turn() {   # $1: put it at the angle it should have. (Where kitty is in a gif can't be asked, and it's a bit slow)
+  [[ -n $rec_of && $shown == "$rec_of" && ! -e $RUN/drag-rec ]] || return 0
+  local t=${EPOCHREALTIME/[.,]/} s=1 go="" c=""
+  if [[ $st == Playing ]]; then s=3
+    [[ -n $rec_held ]] && { rec_since=$((rec_since + t - rec_held)); rec_held=""; rec_sync=$t; }
+    ((t - rec_sync > 3000000)) && go=1
+  elif [[ -z $rec_held ]]; then rec_held=$t; fi
+  if [[ -n $1$go ]]; then c=",c=$(((${rec_held:-$t} - rec_since) / 50000 % 36 + 1))"; rec_sync=$t
+    ((s == 3)) && printf '\e_Ga=a,i=%d,s=1,q=2\e\\' $REC_ID; fi      # (so that the frame starts now)
+  printf '\e_Ga=a,i=%d,s=%d%s,q=2\e\\' $REC_ID $s "$c"; }
 place_() { # $1 = image file or "" to clear
   [[ -e $RUN/drag-rec ]] && { shown="__force__"; return; }      # record in hand (panel-mouse.py draws it)
-  [[ $1 == "$shown" && $redraw == 0 ]] && return
+  [[ $1 == "$shown" && ! -e $RUN/let-go ]] && return
   clear_img
   local y; for ((y = ROW; y < ROW + IMG_H; y++)); do printf '\e[%d;1H%*s' "$y" $((BIG ? cols : TX - 1)) ""; done    # stray text under it
   [[ -n $1 && -f $1 ]] && kitten icat --stdin=no --transfer-mode=file --image-id $REC_ID --align left --place ${IMG_W}x${IMG_H}@${IMG_X}x$((ROW - 1)) "$1" 2>/dev/null
   printf '\e[?1002h\e[?1016h'      # icat may switch mouse reporting off
-  shown=$1; rec_since=$EPOCHREALTIME
+  shown=$1
+  [[ $1 == */spin.gif ]] || return 0
+  local t=${EPOCHREALTIME/[.,]/} f
+  [[ $1 == "$rec_of" ]] || { rec_of=$1; rec_since=$t; [[ -n $rec_held ]] && rec_held=$t; }
+  if [[ -f $RUN/let-go ]]; then read -r f < "$RUN/let-go"; rm -f "$RUN/let-go"      # the hand's angle (panel-mouse.py)
+    [[ $f =~ ^[0-9]+$ ]] && { rec_since=$((t - f * 50000)); [[ -n $rec_held ]] && rec_held=$t; }; fi
+  turn 1
 }
+secs() { REPLY=""; [[ -n $1 ]] && printf -v REPLY '%d.%06d' $(($1 / 1000000)) $(($1 % 1000000)); }
 
+look() {   # the record to show for now: $img
+  if [[ -f $rec/spin.gif ]]; then img=$rec/spin.gif
+  elif [[ -f $CACHE/idle/still.png ]]; then img=$CACHE/idle/still.png      # being made: the empty one meanwhile
+  else img=""; fi; }
 # Last SoundCloud track, remembered across browser restarts (one field per line)
 SC_LAST=$CACHE/sc-last SC_LOAD=$CACHE/sc-load; sc_saved=""
 sc_last_view() {   # after the SoundCloud button is clicked: show the last track, paused
@@ -163,7 +232,7 @@ sc_last_view() {   # after the SoundCloud button is clicked: show the last track
   mapfile -t f < "$SC_LAST"
   t=${f[0]} a=${f[1]} al=${f[2]} tu=${f[3]} au=${f[4]} alu=${f[5]} r=${f[6]} d=${f[7]}
   widest "$t" "$a" "$al" "SoundCloud · last played" "12345678901234567890"; beside "$REPLY"
-  place "$( [[ -f $r/still.png ]] && echo "$r/still.png")"; redraw=0
+  place "$( [[ -f $r/still.png ]] && echo "$r/still.png")"
   nav() { [[ -n $2 ]] && printf 'musicviz://scnav/firefox?cmd=%s&url=%s&hint=soundcloud' "$(urlenc "$1")" "$(urlenc "$2")"; }
   for k in 1 2 3 4; do
     row 2 "${M}${B}$(link "$(nav track "$tu")" $''"  $(scroll "$t" $((w-3)))")${R}"
@@ -183,22 +252,28 @@ sc_last_view() {   # after the SoundCloud button is clicked: show the last track
 
 while :; do
   mouse_on
-  if ((redraw)); then printf '\e[2J'; shown="__force__"; fit; fi
+  ((fresh = redraw, redraw = 0))
+  if ((fresh)); then printf '\e[2J'; shown="__force__"; fit; fi
   icon_row
   p=$(pick_player)
   title=""; [[ -n $p ]] && title=$(playerctl -p "$p" metadata title 2>/dev/null)
+  as_told=$title
 
   # paused (or stopped) for longer than PAUSE_IDLE -> show the idle view instead
   if [[ -n $p && -n $title ]]; then
-    if [[ -e $RUN/drag-rec || $(playerctl -p "$p" status 2>/dev/null) == Playing ]]; then paused_key=""
+    if [[ ( -e $RUN/drag-rec && ! -s $RUN/empty ) || $(playerctl -p "$p" status 2>/dev/null) == Playing ]]; then paused_key=""
     elif [[ $paused_key != "$p|$title" ]]; then paused_key="$p|$title"; paused_since=$SECONDS
     elif ((SECONDS - paused_since >= PAUSE_IDLE)); then title=""; fi
   fi
   if [[ -z $p || -z $title ]]; then
     save now ""; clear_seek
-    sc_last_view && continue
-    # idle: friendly message + clickable list of open players, no record
-    beside 0; place ""; redraw=0
+    sc_last_view && { save empty ""; continue; }
+    # idle: plain still record + friendly message + clickable list of open players
+    idle=$CACHE/idle
+    if [[ ! -f $idle/still.png && ! -f $idle/.building ]]; then
+      mkdir -p "$idle"; touch "$idle/.building"
+      ( "$DIR/make-record.sh" "" "$idle" >/dev/null 2>&1; rm -f "$idle/.building" ) &
+    fi
     lb() { printf '\e]8;;musicviz://launch/%s\e\\%s\e]8;;\e\\' "$1" "$2"; }   # launch buttons
     gap="    "
     # bottom row: Elisa under Spotify, Firefox under SoundCloud (padded to their 9 / 12 cells),
@@ -210,26 +285,33 @@ while :; do
                  chromium) ic=$'\uf268' nm=Chromium ;; *) ic=$'\uf001' nm=$n ;; esac
       apps+=$gap$(link "musicviz://focus/$q" "$ic $nm")
     done; seen=""
-    # Firefox only registers with MPRIS once something plays, so ask the SoundCloud
-    # userscript directly whether a SoundCloud tab is open
-    sc_open=0; [[ $(curl -fs --max-time 0.5 "http://127.0.0.1:8974/alive?ch=sc") == 1 ]] && sc_open=1
-    row 2 "${M}${B}"$'\uf001'"  Nothing playing${R}"
-    # SoundCloud always sits in the middle; if its tab is already open, jump to it instead
-    if ((sc_open)); then sc_btn=$(link "musicviz://focus/firefox?hint=soundcloud" $'\uf1be'" SoundCloud")
-    else sc_btn=$(lb soundcloud $'\uf1be'" SoundCloud"); fi
-    b3="${D}"$'\uf144'"  ${C}$(lb spotify $'\uf1bc'" Spotify")${gap}${sc_btn}${gap}$(lb youtube $'\uf16a'" YouTube")${R}"
+    # (a source that's already open is switched to, see musicviz-url.sh)
+    b3="${D}"$'\uf144'"  ${C}$(lb spotify $'\uf1bc'" Spotify")${gap}$(lb soundcloud $'\uf1be'" SoundCloud")${gap}$(lb youtube $'\uf16a'" YouTube")${R}"
     b4="${D}"$'\uf2d0'"  ${C}${apps}${R}"
     # as wide as each other, so they stay lined up
     len_of "$b3"; n3=$REPLY; len_of "$b4"; n4=$REPLY
     ((n3 < n4)) && printf -v b3 '%s%*s' "$b3" $((n4 - n3)) ""
     ((n4 < n3)) && printf -v b4 '%s%*s' "$b4" $((n3 - n4)) ""
+    # the record stays, unless the buttons don't fit next to it
+    len_of "$b3"; n=$REPLY; tw=$((n > w ? w : n)); x=$((BX + G / 2 - tw / 2)); ((x < IMG_W + GAP + 1)) && x=$((IMG_W + GAP + 1))
+    if ((!BIG && x + n - 1 > cols)); then beside 0; place ""; save empty ""
+    else
+      beside "$n"; place "$( [[ -f $idle/still.png ]] && echo "$idle/still.png")"
+      if [[ -f $idle/spin.gif && ! -d $idle/frames ]]; then mkdir -p "$idle/frames"; ( magick "$idle/spin.gif" -coalesce "$idle/frames/%02d.png" 2>/dev/null ) & fi
+      save empty "$idle"      # it can be scratched (panel-mouse.py)
+    fi
+    row 2 "${M}${B}"$'\uf001'"  Nothing playing${R}"
     row 3 ""; row 4 "$b3"; row 5 "$b4"
     row 6 ""; volrow ""
     barw 4
     ctl "${D} "$'\uf04a'"     "$'\uf04b'"     "$'\uf04e'" ${R}" "${D}-:--  $(printf '─%.0s' $(seq 1 $bw))  -:--${R}"
-    sleep 1; continue
+    save last "$p"; st=""; heard=""; watch_seeks "$p"      # (Space goes on with it: panel-mouse.py, visualizer.py)
+    for k in 1 2 3 4; do listen; [[ $heard == Playing ]] && break; done
+    continue
   fi
 
+  save empty ""
+  heard_seeks; heard=""
   st=$(playerctl -p "$p" status 2>/dev/null)
   [[ $st == Playing ]] && rm -f "$SC_LOAD"
   [[ $st == Playing && $p != "$last_p" ]] && { last_p=$p; printf '%s\n' "$p" > "$LAST"; }
@@ -277,9 +359,14 @@ while :; do
   [[ -e $RUN/drag-seek ]] && bar_hold=1 || bar_hold=0
   pos=$(playerctl -p "$p" position 2>/dev/null)
   pos_at=${EPOCHREALTIME/./}; pos_at=${pos_at:0:-3}
+  watch_seeks "$p"; gave=$len
   # Firefox can briefly report no length (e.g. while a video loads): keep the last one for this track
   if [[ $len =~ ^[0-9]+$ ]] && ((len > 0)); then len_key="$p|$title"; len_last=$len
   elif [[ "$p|$title" == "${len_key-}" ]]; then len=$len_last; fi
+  case ${p%%.*} in
+    firefox|chrom*|brave*|librewolf|google-chrome*|microsoft-edge*|vivaldi|opera) heard_seeks; keep_pos "$gave"
+      [[ $kp_key == "$p|$title" ]] && { [[ ${len_key-} == "$kp_key" ]] && l=$len_last || l=""; printf '%s\n' "$kp_key" "$l" "$kp_ms" "$kp_at" "$kp_st" > "$POS"; } ;;
+  esac
 
   # --- vinyl: build once per cover art (in background), spin while playing
   key=$(printf '%s' "${art:-$title}" | md5sum | cut -c1-16); rec=$CACHE/$key
@@ -287,14 +374,13 @@ while :; do
     mkdir -p "$rec"; touch "$rec/.building"
     ( "$DIR/make-record.sh" "$art" "$rec" >/dev/null 2>&1; rm -f "$rec/.building" ) &
   fi
-  if [[ -f $rec/spin.gif ]]; then
-    [[ $st == Playing ]] && img=$rec/spin.gif || img=$rec/still.png
-  else img=""; fi
-  ((redraw || TW == 0)) && { widest "$title" "$artist" "$album"; beside "$REPLY"; }      # (again below, with all the lines)
-  place "$img"; redraw=0
+  look
+  ((fresh || TW == 0)) && { widest "$title" "$artist" "$album"; beside "$REPLY"; }      # (again below, with all the lines)
+  place "$img"; turn
 
   # --- text
-  case $st in Playing) icon=$'';; Paused) icon=$'';; *) icon=$'';; esac
+  status_icon() { case $st in Playing) icon=$'';; Paused) icon=$'';; *) icon=$'';; esac; }
+  status_icon
   src=${p%%.*}
   case "$url|$src" in
     file://*)             sicon=$'\uf1c7'; sname="${src^} · local file" ;;
@@ -518,13 +604,13 @@ while :; do
   fi
   est_last=$now
   # for the turntable (scratch.py); the record's frames are cut out of its gif once
-  save now "$p"$'\n'"$st"$'\n'"${pos:-}"$'\n'"$lpath"$'\n'"$title"$'\n'"$rec"$'\n'"$rec_since"
+  secs "$rec_since"; since=$REPLY; secs "$rec_held"
+  save now "$p"$'\n'"$st"$'\n'"${pos:-}"$'\n'"$lpath"$'\n'"$title"$'\n'"$rec"$'\n'"$since"$'\n'"$REPLY"
   if [[ -f $rec/spin.gif && ! -d $rec/frames ]]; then
     mkdir -p "$rec/frames"; ( magick "$rec/spin.gif" -coalesce "$rec/frames/%02d.png" 2>/dev/null ) &
   fi
   # transport buttons + clickable (seekable) progress bar
   O=$'\e]8;;' E=$'\e\\' X=$'\e]8;;\e\\'
-  [[ $st == Playing ]] && pp=$'\uf04c' || pp=$'\uf04b'
   # what the player allows right now (MPRIS): unavailable buttons are dimmed and not clickable
   read -r _ can_prev _ can_next _ can_seek _ can_pause _ can_play <<<"$(busctl --user get-property \
     "org.mpris.MediaPlayer2.$p" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player \
@@ -534,8 +620,10 @@ while :; do
   btn() { # $1=cmd $2=icon $3=enabled(true/false)
     if [[ $3 == false ]]; then printf '%s %s %s' "$OFF" "$2" "$C"
     else printf '%s %s %s' "${O}musicviz://ctl/$p?cmd=$1${E}" "$2" "${X}"; fi; }
-  [[ $st == Playing ]] && pp_ok=${can_pause:-true} || pp_ok=${can_play:-true}
-  controls="${C}$(btn previous $'\uf04a' "${can_prev:-true}")   $(btn play-pause "$pp" "$pp_ok")   $(btn next $'\uf04e' "${can_next:-true}")${R}"
+  buttons() {
+    local pp=$'\uf04b' ok=${can_play:-true}; [[ $st == Playing ]] && pp=$'\uf04c' ok=${can_pause:-true}
+    controls="${C}$(btn previous $'\uf04a' "${can_prev:-true}")   $(btn play-pause "$pp" "$ok")   $(btn next $'\uf04e' "${can_next:-true}")${R}"; }
+  buttons
   if [[ -n $len && $len -gt 0 && ( -n $pos || -n $hold_key ) ]]; then
     lens=$((len / 1000000)); poss=${pos%.*}; poss=${poss:-0}
     [[ -n $pos ]] && t=$(fmt "$poss") || t="-:--"
@@ -554,12 +642,23 @@ while :; do
       if [[ $can_seek == false ]]; then bar+="$ch"
       else bar+="${O}musicviz://seek/$p?pos=$(( (2 * i + 1) * lens / (2 * bw) ))&len=$lens${E}${ch}${X}"; fi
     done
-    ctl "$controls" "${D}${t}${R}  ${bar}${R}  ${D}${tl}${R}"; draw_seek
-  elif ((ad)); then clear_seek; ctl "$controls" ""
+    time_row="${D}${t}${R}  ${bar}${R}  ${D}${tl}${R}"; ctl "$controls" "$time_row"; draw_seek
+  elif ((ad)); then clear_seek; time_row=""; ctl "$controls" ""
   else   # no length known yet: keep the bar visible, just not clickable
     clear_seek
     barw 4
-    ctl "$controls" "${D}-:--  $(printf '─%.0s' $(seq 1 $bw))  -:--${R}"
+    time_row="${D}-:--  $(printf '─%.0s' $(seq 1 $bw))  -:--${R}"; ctl "$controls" "$time_row"
   fi
-  for k in 1 2 3; do sleep 0.25; tick=$((tick + 1)); draw_info; draw_seek; done; sleep 0.25; tick=$((tick + 1))
+  for k in 1 2 3 4; do
+    listen; tick=$((tick + 1))
+    [[ -n $heard ]] || heard=$(playerctl -p "$p" status 2>/dev/null)
+    if [[ -n $heard && $heard != "$st" ]]; then      # paused, or going on: shown at once, the rest follows
+      now=${EPOCHREALTIME/./}; now=${now:0:-3}
+      [[ $disp_st == Playing ]] && disp_ms=$((disp_ms + now - disp_at)); disp_at=$now; disp_st=$heard; st=$heard
+      turn; status_icon; buttons; ctl "$controls" "$time_row"; draw_seek; draw_info; break
+    fi
+    [[ $(playerctl -p "$p" metadata title 2>/dev/null) == "$as_told" ]] || break      # another track: right away
+    look; place "$img"
+    ((k < 4)) && { draw_info; draw_seek; }
+  done
 done

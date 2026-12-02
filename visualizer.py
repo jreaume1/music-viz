@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""The visualizer under the panel. The bar below it has arrows to cycle through them and opens the menu; so does
-a click on the visualizer. Scrolling over it, the arrow keys, Space and Enter cycle too.
+"""The visualizer under the panel. The bar below it has arrows to cycle through them and a button for the menu,
+which Enter opens too. Clicking it (left button back, right button on), scrolling over it and the arrow keys cycle too.
+Space plays or pauses.
 The first is cava. The others are live takes on the visualizers of LSaO (Linear Spectrum and Oscilloscope
 Visualizer) by Aaron F. Bianchi, https://github.com/aaronfbianchi/LSaO-visualizer, drawn with braille dots.
 They were written from its description: none of its code is used."""
@@ -17,6 +18,8 @@ DIM, MAIN = (f"\x1b[38;2;{os.environ.get(k) or v}m" for k, v in (("MUSICVIZ_DIM"
 NAME = 27                          # width of the name in the bar
 KEY = re.compile(rb"\x1b[\[O]([ABCD])")
 KEYS = {b"A": "up", b"B": "down", b"C": "right", b"D": "left"}
+RUNDIR = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+OPENER = os.path.join(os.path.dirname(os.path.realpath(__file__)), "musicviz-url.sh")
 INPUTS = [0]                       # and the socket where panel-mouse.py passes on keys
 SOCKET = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "music-viz-visualizer.sock")
 BIT = ((1, 8), (2, 16), (4, 32), (64, 128))                # braille: value of the dot in row y, column x of a cell
@@ -123,9 +126,15 @@ def bars(c, values):
         if h > 0: c.column(x, c.h - h, c.h - 1)
 
 
-def linear_spectrum(c, a): bars(c, [v * 1.5 for v in spread(spectrum_of(a.mono(2048)), c.w)])
+def mirrored(c, values):
+    """The same, up and down from the middle (like the envelope)."""
+    mid = c.h / 2
+    for x, v in enumerate(values): c.column(x, mid - min(1.0, v) * mid, mid + min(1.0, v) * mid)
 
-def db_spectrum(c, a): bars(c, [decibels(v) for v in spread(spectrum_of(a.mono(2048)), c.w)])
+
+def linear_spectrum(c, a): mirrored(c, [v * 1.5 for v in spread(spectrum_of(a.mono(2048)), c.w)])
+
+def db_spectrum(c, a): mirrored(c, [decibels(v) for v in spread(spectrum_of(a.mono(2048)), c.w)])
 
 def spectral_balance(c, a):                        # up: louder on the left, down: on the right
     l, r = a.last(1024); mid = c.h // 2; g = a.gain
@@ -264,32 +273,57 @@ def events(wait):
             except OSError: continue
         out += [(int(b), int(x), int(y), k == b"M") for b, x, y, k in MOUSE.findall(data)]
         out += [(KEYS[k], 0, 0, True) for k in KEY.findall(data)]
-        if data in (b"\r", b"\n", b" "): out.append(("enter", 0, 0, True))
+        if data in (b"\r", b"\n"): out.append(("enter", 0, 0, True))
+        if data == b" ": pause()
         if data == b"\x1b": out.append(("escape", 0, 0, True))
     return out
 
 def bar_at(cols):
-    """Columns of the bar's left arrow, right arrow and menu button."""
+    """Columns of the bar's left arrow, right arrow and menu button, and of the ones for only this and to hide it."""
     a = max(1, (cols - NAME - 10) // 2 + 1)
-    return a, a + NAME + 5, a + NAME + 9
+    return a, a + NAME + 5, a + NAME + 9, a + NAME + 13, a + NAME + 17
+
+def state(name):
+    """The first line of a file nowplaying.sh or musicviz-url.sh keeps."""
+    try: return open(os.path.join(RUNDIR, "music-viz-panel", name), encoding="utf-8").read().split("\n")[0]
+    except (OSError, UnicodeDecodeError): return ""
+
+def view(what): ask("view/" + what)
+
+def pause():
+    player = state("now") or state("last")      # last: nothing playing
+    if player: ask(f"ctl/{player}?cmd=play-pause")
+
+def ask(what):
+    try: subprocess.Popen([OPENER, "musicviz://" + what], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError: pass
 
 def bar(i):
     """The bar in the last row, for mode i."""
-    cols, rows = os.get_terminal_size(1); a, b, m = bar_at(cols)
+    cols, rows = os.get_terminal_size(1); a, b, m, o, h = bar_at(cols)
+    only = chr(0xf066 if state("view") == "visualizer" else 0xf065)
+    more = f"\x1b[{rows};{o}H{DIM}{only}\x1b[{rows};{h}H\uf070" if os.environ.get("KITTY_LISTEN_ON") and h < cols else ""
     return (f"\x1b[{rows};1H\x1b[0m\x1b[K{DIM}\x1b[{rows};{a}H\uf053  {MAIN}{MODES[i][0]:^{NAME}}"
-            f"\x1b[{rows};{b}H{DIM}\uf054\x1b[{rows};{m}H\uf0c9\x1b[0m")
+            f"\x1b[{rows};{b}H{DIM}\uf054\x1b[{rows};{m}H\uf0c9{more}\x1b[0m")
 
 def chosen(wait):
     """What the mouse asks for within wait seconds: 1 or -1 to cycle, "menu", or 0."""
     for b, x, y, pressed in events(wait):
         if not pressed: continue
-        if b in (65, "right", "down", "enter"): return 1      # 65, 64: scrolled down, up
-        if b in (64, "left", "up"): return -1
+        if b == "enter":
+            if state("view") == "player": view("player")      # hidden: it comes back
+            return "menu"
+        if b in (65, "right", "up"): return 1      # 65, 64: scrolled down, up
+        if b in (64, "left", "down"): return -1
+        if b not in (0, 2): continue
+        cols, rows = os.get_terminal_size(1); left, right, m, only, hide = bar_at(cols)
+        if y < rows: return -1 if b == 0 else 1      # on the visualizer: left button back, right button on
         if b != 0: continue
-        cols, rows = os.get_terminal_size(1); left, right, _ = bar_at(cols)
-        if y == rows and abs(x - left) <= 1: return -1
-        if y == rows and abs(x - right) <= 1: return 1
-        return "menu"
+        if abs(x - left) <= 1: return -1
+        if abs(x - right) <= 1: return 1
+        if abs(x - m) <= 1: return "menu"
+        if os.environ.get("KITTY_LISTEN_ON") and hide < cols and abs(x - only) <= 1: view("visualizer")
+        elif os.environ.get("KITTY_LISTEN_ON") and hide < cols and abs(x - hide) <= 1: view("player")
     return 0
 
 def layout(cols, rows):
@@ -320,7 +354,7 @@ def move(items, k, key):
     return min((abs(b - y), m) for m, (a, b) in spots.items() if a == to)[1]
 
 def menu(i):
-    """Lets the user pick a mode, with the mouse or the arrow keys and Enter or Space. Returns it, or i when they click
+    """Lets the user pick a mode, with the mouse or the arrow keys and Enter. Returns it, or i when they click
     somewhere else or press Escape."""
     size, hover = None, i; write("\x1b[?1003h"); draw = True
     while True:
@@ -334,7 +368,9 @@ def menu(i):
                 out.append(f"\x1b[{y};{x}H{MAIN if k in (i, hover) else ''}{mark}" + ("\x1b[4m" if k == hover else "") + f"{text}\x1b[0m")
             write("".join(out) + "\x1b[?2026l"); draw = False
         for b, x, y, pressed in events(0.5):
-            if b == "enter": return i if hover is None else hover
+            if b == "enter":
+                if state("view") == "player": view("player"); continue      # hidden: it comes back
+                return i if hover is None else hover
             if b == "escape": return i
             if b in KEYS.values(): hover, draw = move(items, i if hover is None else hover, b), True; continue
             if isinstance(b, str): continue

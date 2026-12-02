@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         music-viz: page volume
 // @namespace    music-viz.local
-// @version      1.3
-// @description  Lets the pinned music panel show and change the volume of the YouTube and SoundCloud players, and show the playlist they play from. Idle until something plays; only talks to this computer.
+// @version      1.4
+// @description  Lets the pinned music panel show and change the volume of the YouTube and SoundCloud players, show the playlist they play from and switch to their tab. Idle until something plays; only talks to this computer.
 // @match        https://www.youtube.com/*
 // @match        https://music.youtube.com/*
 // @match        https://soundcloud.com/*
 // @grant        GM_xmlhttpRequest
 // @grant        unsafeWindow
+// @grant        window.focus
 // @connect      127.0.0.1
 // @run-at       document-start
 // ==/UserScript==
@@ -105,7 +106,7 @@
     v = Math.max(0, Math.min(100, Math.round(v)));
     GM_xmlhttpRequest({
       method: 'GET', timeout: 2000,
-      url: `http://127.0.0.1:8974/page?id=${id}&host=${here}&top=${top}&vol=${v}&muted=${muted ? 1 : 0}&playing=${playing ? 1 : 0}&w=0`,
+      url: `http://127.0.0.1:8974/page?id=${id}&host=${here}&top=${top}&vol=${v}&muted=${muted ? 1 : 0}&playing=${playing ? 1 : 0}&f=1&w=0`,
       onload: () => { if (!listening) { listening = true; listen(); } if (window === window.top) tell(); setTimeout(poll, playing ? 400 : 1000); },
       onerror: () => setTimeout(poll, 5000),
       ontimeout: () => setTimeout(poll, 5000),
@@ -117,9 +118,10 @@
     GM_xmlhttpRequest({
       method: 'GET', timeout: 10000, url: `http://127.0.0.1:8974/want?id=${id}`,
       onload: (r) => {
-        const m = /^vol:(\d{1,3})$/.exec((r.responseText || '').trim());
+        const said = (r.responseText || '').trim(), m = /^vol:(\d{1,3})$/.exec(said);
+        if (said === 'focus') try { window.focus(); } catch (e) {}      // (the grant makes it switch to this tab)
         if (m) try { const c = control(); if (c) c.set(Math.min(100, +m[1])); } catch (e) {}
-        if (m) listen(); else setTimeout(listen, 300);
+        if (m || said === 'focus') listen(); else setTimeout(listen, 300);
       },
       onerror: () => setTimeout(listen, 3000),
       ontimeout: () => setTimeout(listen, 1000),

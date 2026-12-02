@@ -19,24 +19,46 @@ def out(*cmd):
     try: return subprocess.run(cmd, stdout=subprocess.PIPE, timeout=2, text=True, **DEV).stdout.strip()
     except (OSError, subprocess.TimeoutExpired): return ""
 
-def stream(player):
-    """(index, percent) of the stream the player is playing on, or None."""
+def streams(player, title):
+    """[(index, percent, named)] of the streams the player may be playing title on, best first. A browser has one for each
+    tab, and some (like SoundCloud's) stay open without a sound: those with the title in their name, else all of them."""
     n = player.split(".")[0].lower(); hits = []
     try: items = json.loads(out("pactl", "-f", "json", "list", "sink-inputs") or "[]")
-    except ValueError: return None
+    except ValueError: return []
     for i in items:
         pr = i.get("properties", {})
         if not any(n in str(pr.get(k, "")).lower() for k in ("application.name", "application.process.binary", "application.id", "node.name")): continue
         v = [c["value"] for c in i["volume"].values()]
-        hits.append((bool(i.get("corked")), i["index"], round(max(v) * 100 / 65536) if v else 100))
-    return min(hits)[1:] if hits and not min(hits)[0] else None
+        if i.get("corked"): continue
+        named = len(title) > 2 and title.lower() in str(pr.get("media.name", "")).lower()
+        hits.append((named, i["index"], round(max(v) * 100 / 65536) if v else 100))
+    hits.sort(reverse=True)                           # newest first
+    return [(i, v, named) for named, i, v in hits if named or not hits[0][0]]
+
+def ahh():
+    """Something to scratch while nothing plays: two sung "ah"s, made up. Like the audio that's kept: 16 bit stereo."""
+    n, o, phase = int(0.9 * RATE), array.array("h"), 0.0
+    poles = [(2 * 0.995 * math.cos(2 * math.pi * f / RATE), -0.995 ** 2, g) for f, g in ((730, 1.0), (1090, 0.6), (2440, 0.25))]
+    y = [[0.0, 0.0] for _ in poles]; out_ = []
+    for i in range(n):
+        t = i / n; phase = (phase + (190 - 50 * t) / RATE) % 1; x = phase * 2 - 1; v = 0.0
+        for k, (a, b, g) in enumerate(poles):
+            new = x + a * y[k][0] + b * y[k][1]; y[k][1] = y[k][0]; y[k][0] = new; v += g * new
+        out_.append(v * min(1.0, t * 30) * (1 - t) ** 0.7)
+    top = max(map(abs, out_))
+    for v in out_ * 2: o.extend((int(v / top * 22000),) * 2)
+    return o
 
 class Deck:
+    sample = None                                     # see ahh
     def __init__(self, run):
         self.run, self.lock = run, threading.RLock()
         self.hist, self.zeros = bytearray(), 0        # audio heard so far, newest last; silence not yet added
         self.key, self.pos, self.at, self.rec, self.level = None, 0.0, 0.0, None, 100
         self.held = self.busy = False                 # record in hand; player not back yet
+        self.on, self.sound, self.looked = None, 0.0, 0.0      # index of the stream listened to, its last sound; last look at them all
+        self.top, self.resumed, self.told, self.pausing = TOP, 0.0, None, None        # fastest speed now; when the player was last told to play; that it pauses
+        self.since = self.leak = 0.0; self.hushed = None       # when grabbed; last sound the player made since; stream muted for it
         self.quiet = 0.0                              # after a scratch, the saved position is old for a moment
         threading.Thread(target=self.listen, daemon=True).start()
 
@@ -51,10 +73,11 @@ class Deck:
         idle = 0
         while True:
             time.sleep(0.5)
-            if self.busy: continue
+            if self.busy: self.sound = time.monotonic(); continue
             n = self.now(); on = bool(n) and n[1] == "Playing"
             idle = 0 if on else idle + 1
             if not on:
+                self.sound = time.monotonic()         # (a pause isn't a silent stream)
                 if idle > 20: self.stop()
                 continue
             try: pos = float(n[2])
@@ -68,12 +91,23 @@ class Deck:
                 if abs(pos - self.pos) > 3 and (pos < self.pos - 3 or pos - self.pos > t - self.at + 3):    # seeked elsewhere
                     with self.lock: self.hist.clear(); self.zeros = 0
                 if pos != self.pos: self.pos, self.at = pos, t
-            if not self.rec or self.rec.poll() is not None: self.start(n[0])
+            if not self.rec or self.rec.poll() is not None or t - self.looked > 2: self.follow(n[0], n[4], t)
 
-    def start(self, player):
-        s = stream(player)
-        if not s: return
-        self.level = s[1]
+    def follow(self, player, title, t):
+        """Listens to the stream that's playing: changes over when it's another one's turn, or this one stays silent."""
+        self.looked = t; found = streams(player, title); ids = [i for i, *_ in found]
+        if not found: return
+        alive = bool(self.rec) and self.rec.poll() is None; live = alive and self.on in ids
+        heard = t - self.sound < 2
+        if live and (len(ids) == 1 or heard): return
+        if alive and not live and heard and not found[0][2]: return      # just paused for a moment
+        s = found[(ids.index(self.on) + 1) % len(ids)] if live else found[0]
+        if alive:                                     # what was heard is of another tab
+            with self.lock: self.hist.clear(); self.zeros = 0
+        self.stop(); self.start(s)
+
+    def start(self, s):
+        self.on, self.level, _ = s; self.sound = time.monotonic()
         # the node.* properties: follow this stream only, never another source (like a microphone)
         try: self.rec = subprocess.Popen(["parec", *FMT, "--latency-msec=40", "--stream-name=record", f"--monitor-stream={s[0]}",
                  "--property=node.dont-reconnect=true", "--property=node.dont-fallback=true", "--property=node.dont-move=true",
@@ -81,7 +115,24 @@ class Deck:
         except OSError: return
         threading.Thread(target=self.read, args=(self.rec,), daemon=True).start()
 
+    def hush(self, index):
+        """The pause didn't silence the player (some sites' don't): mutes the stream until the record is let go."""
+        try: items = json.loads(out("pactl", "-f", "json", "list", "sink-inputs") or "[]")
+        except ValueError: return
+        if not any(i["index"] == index and not i["mute"] for i in items): return      # muted already, not by us
+        with self.lock:
+            if not self.held: return
+            self.hushed = index; subprocess.run(["pactl", "set-sink-input-mute", str(index), "1"], stdout=subprocess.DEVNULL, **DEV)
+
+    def unhush(self):
+        with self.lock: index, self.hushed = self.hushed, None
+        if index is None: return
+        if subprocess.run(["pactl", "set-sink-input-mute", str(index), "0"], stdout=subprocess.DEVNULL, **DEV).returncode:
+            # the stream is gone, but the app's next one would start muted
+            subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "volume.sh"), "unmute", self.player], stdout=subprocess.DEVNULL, **DEV)
+
     def stop(self):
+        self.unhush()
         if self.rec and self.rec.poll() is None: self.rec.terminate()
         self.rec = None
 
@@ -92,10 +143,12 @@ class Deck:
             if not data: break
             data = left + data; cut = len(data) // FRAME * FRAME; data, left = data[:cut], data[cut:]
             with self.lock:
-                if self.busy: continue
+                if self.busy or rec is not self.rec:
+                    if rec is self.rec and any(data): self.leak = time.monotonic()
+                    continue
                 if not any(data): self.zeros += len(data); continue      # a paused player delivers silence
                 if self.zeros < 0.3 * RATE * FRAME: self.hist += bytes(self.zeros)
-                self.zeros = 0; self.hist += data
+                self.sound = time.monotonic(); self.zeros = 0; self.hist += data
                 over = len(self.hist) - KEEP * RATE * FRAME
                 if over > RATE * FRAME: del self.hist[:over // FRAME * FRAME]
         rec.wait()
@@ -109,6 +162,18 @@ class Deck:
         except ValueError: return pos
 
     # --- the hand
+    def grab_empty(self):
+        """Takes hold of the empty record, while nothing is playing."""
+        if self.busy or self.now(): return False
+        with self.lock: self.busy = self.held = True
+        if Deck.sample is None: Deck.sample = ahh()
+        self.snap = Deck.sample; self.player, self.playing, self.length = None, False, 2e4
+        self.known = len(self.snap) // 2; self.edge = float(self.known); self.vol = 60
+        self.x = self.target = self.edge; self.r = 0.0; self.future = None
+        self.pos0, self.tau, self.top = 1e4, TAU, TOP                # far from both ends: the record goes round and round
+        threading.Thread(target=self.play, daemon=True).start()
+        return True
+
     def grab(self, length):
         """Takes hold of the record. length: of the track, in seconds. False if there is nothing to scratch."""
         n = self.now()
@@ -116,11 +181,15 @@ class Deck:
         with self.lock:
             self.busy = self.held = True
             self.snap = array.array("h", bytes(self.hist))
-        self.player, self.playing, self.length = n[0], n[1] == "Playing", length
+        # (asks: what nowplaying.sh says is up to a second old)
+        self.player, self.playing, self.length = n[0], (out("playerctl", "-p", n[0], "status") or n[1]) == "Playing", length
+        if time.monotonic() - self.resumed < 2 and n[0] == self.told: self.playing = True      # it's still getting going
+        self.since, self.leak = time.monotonic(), 0.0
         self.known = len(self.snap) // 2; self.edge = float(self.known)   # the grab point, in sample pairs
         self.x = self.target = self.edge; self.r = 0.0; self.future = None
-        self.pos0, self.tau = self.where(n), TAU
-        if self.playing: subprocess.Popen(["playerctl", "-p", self.player, "pause"], stdout=subprocess.DEVNULL, **DEV)
+        self.pos0, self.tau, self.vol = self.where(n), TAU, self.level
+        self.top = TOP
+        self.pausing = subprocess.Popen(["playerctl", "-p", self.player, "pause"], stdout=subprocess.DEVNULL, **DEV) if self.playing else None
         if n[3] and os.path.exists(n[3]): threading.Thread(target=self.ahead, args=(n[3], self.pos0), daemon=True).start()
         threading.Thread(target=self.play, daemon=True).start()
         return True
@@ -169,7 +238,7 @@ class Deck:
         pa, n = None, 480
         try:
             pa = subprocess.Popen(["pacat", "--playback", *FMT, "--latency-msec=25", "--stream-name=scratch",
-                                   f"--volume={min(65536, self.level * 65536 // 100)}"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                   f"--volume={min(65536, self.vol * 65536 // 100)}"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL, bufsize=0)
             fcntl.fcntl(pa.stdin, fcntl.F_SETPIPE_SZ, 4096)
         except OSError: pass
@@ -177,11 +246,16 @@ class Deck:
             try: pa.stdin.write(data); return
             except (OSError, AttributeError): time.sleep(n / RATE)
         try:
+            asked = False
             while self.held:
+                t = time.monotonic()
+                if self.player and not asked and t - self.since > 0.5 and t - self.leak < 0.2:
+                    asked = True; threading.Thread(target=self.hush, args=(self.on,), daemon=True).start()
                 r = (self.target - self.x) / (self.tau * RATE)
-                put(self.chunk(n, max(-TOP, min(TOP, r))))
+                put(self.chunk(n, max(-self.top, min(self.top, r))))
             self.letgo(put, n)
         finally:
+            self.unhush()
             if pa:
                 try: pa.stdin.close()
                 except OSError: pass
@@ -189,6 +263,11 @@ class Deck:
             with self.lock: self.busy = False; self.zeros = 0
 
     def letgo(self, put, n):
+        if not self.player:                           # the empty record: runs out
+            r0 = max(-2.0, min(2.0, self.r)); self.r = r0
+            for i in range(15): put(self.chunk(n, r0 * (14 - i) / 15))
+            return
+        if abs(self.target - self.x) > RATE // 5: self.x = self.target       # too fast to follow: it's where the hand is
         self.x = max(self.x, self.edge - self.pos0 * RATE)
         r0 = self.r = max(-1.0, min(2.0, self.r)); run = SPINUP * RATE * (r0 + 1) / 2
         spin = self.playing and self.x + run < self.known     # enough real audio to spin back up with
@@ -214,4 +293,17 @@ class Deck:
         t.join()
         if self.playing and not started: self.resume()
 
-    def resume(self): subprocess.Popen(["playerctl", "-p", self.player, "play"], stdout=subprocess.DEVNULL, **DEV)
+    def resume(self):
+        self.unhush()
+        if self.pausing:                              # the pause goes first
+            try: self.pausing.wait(2)
+            except subprocess.TimeoutExpired: pass
+        self.resumed, self.told = time.monotonic(), self.player
+        subprocess.Popen(["playerctl", "-p", self.player, "play"], stdout=subprocess.DEVNULL, **DEV)
+        threading.Thread(target=self.insist, args=(self.player, self.resumed), daemon=True).start()
+
+    def insist(self, player, when):
+        """Some browsers miss it while they seek: tells them once more."""
+        time.sleep(1)
+        if self.busy or self.resumed != when or out("playerctl", "-p", player, "status") != "Paused": return
+        subprocess.Popen(["playerctl", "-p", player, "play"], stdout=subprocess.DEVNULL, **DEV)

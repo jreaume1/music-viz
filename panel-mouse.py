@@ -5,7 +5,7 @@ nowplaying.sh saves every row it draws in <rundir>/row<N> (and the volume slot i
   - dragging the volume bar changes the volume live; scrolling over it, by STEP % per notch
   - dragging or scrolling the progress bar moves the knob, and seeks once on release
   - turning or scrolling the record scratches it (scratch.py)
-  - with Shift, scrolling goes FAST times as far
+  - with Shift, scrolling and turning the record go FAST times as far
   - any other link is opened when clicked, as kitty used to do"""
 import base64, fcntl, math, os, re, select, socket, struct, subprocess, sys, termios, threading, time, unicodedata, urllib.parse, urllib.request
 import scratch
@@ -31,7 +31,7 @@ M, D = (f"\x1b[38;2;{os.environ.get(k) or v}m" for k, v in (("MUSICVIZ_MAIN", "2
 R = "\x1b[0m"
 TOKEN = re.compile(r"\x1b\]8;;(.*?)\x1b\\|\x1b\[[0-9;?]*[A-Za-z]|(.)", re.S)
 MOUSE = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
-KEY = re.compile(rb"\x1b[\[O][ABCD]")             # arrow keys, and Space and Enter: for visualizer.py
+KEY = re.compile(rb"\x1b[\[O][ABCD]")             # arrow keys, and Enter and Escape: for visualizer.py
 KEYS, VISUALIZER = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM), os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "music-viz-visualizer.sock")
 KEYS.setblocking(False)
 tty = os.open("/dev/tty", os.O_RDWR)
@@ -157,7 +157,7 @@ class Bar:
     def position(self, sec, total):
         """Draws the progress bar at sec seconds, to the pixel if nowplaying.sh made the pictures."""
         n = self.b - self.a + 1; part = max(0.0, min(1.0, sec / total)) if total else 0.0; s = int(sec)
-        f = lambda s: f"{s // 60}:{s % 60:02d}"
+        f = lambda s: f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"      # like fmt in nowplaying.sh
         t = f(total); e = f(s).rjust(len(t))                 # time left of the bar, length right of it
         tail = f"  {D}{t}{R}\x1b[K\x1b[{CTRL};{self.a - 2 - len(e)}H{D}{e}{R}"; pic = os.path.join(SEEKBAR, f"{n}-knob.png")
         if not os.path.exists(pic): return self.draw(min(n - 1, int(part * n)), tail)
@@ -219,29 +219,36 @@ class Record:
     def grab(self, px, py, cell):
         bar = next((b for b in (bar_at(m, x) for m in (load(CTRL),) for x in m) if b and b[0] == "seek"), None)
         now = self.deck.now()                             # no progress bar: an ad, nothing playing, can't seek
-        if not bar or not now or not self.deck.grab(int(param(bar[3], "len") or 0)): return False
+        empty = ""                                        # nothing playing: the empty record's directory
+        if not now:
+            try: empty = open(os.path.join(RUN, "empty"), encoding="utf-8").read()
+            except (OSError, UnicodeDecodeError): pass
+        if empty:
+            if not self.deck.grab_empty(): return False
+            now, self.bar, self.total = ["", "Paused", "", "", "", empty, "0"], None, 0
+        elif not bar or not now or not self.deck.grab(int(param(bar[3], "len") or 0)): return False
+        else: self.bar = bars["seek"]; self.bar.hold(bar); self.total = self.deck.length
         open(self.flag, "w").close(); self.n += 1
-        self.bar = bars["seek"]; self.bar.hold(bar); self.total = self.deck.length
         self.angle = self.polar(px, py, cell)[0]; self.turned = 0.0
         d = os.path.join(now[5], "frames")
         try: self.frames = sorted(os.path.join(d, f) for f in os.listdir(d) if f.endswith(".png"))
         except OSError: self.frames = []
         if len(self.frames) != 36: self.frames = []
-        try: self.start = (time.time() - float(now[6])) / 1.8 % 1 if now[1] == "Playing" else 0.0
-        except ValueError: self.start = 0.0
+        try: self.start = (float(now[7] or time.time()) - float(now[6])) / 1.8 % 1      # (7: when it was paused)
+        except (ValueError, IndexError): self.start = 0.0
         self.shown = None; self.draw(); return True
     def take(self, px, py, cell):                         # from the wheel into the hand
         self.angle = self.polar(px, py, cell)[0]; self.deck.tau = scratch.TAU
     def spin(self, rev):                                  # wheel notch
-        self.deck.tau = scratch.GLIDE; self.deck.turn(rev); self.follow()
+        self.deck.top = scratch.TOP * (FAST if abs(rev) > SPIN else 1); self.deck.tau = scratch.GLIDE; self.deck.turn(rev); self.follow()
     def follow(self):                                     # draws where the sound is
         pos = self.deck.heard(); self.turned = (pos - self.deck.pos0) / scratch.TURN; self.draw()
         if self.total > 0: self.bar.position(max(0.0, pos), self.total)
-    def move(self, px, py, cell):
+    def move(self, px, py, cell, n=1):                    # n: 1, or FAST with Shift
         a, r = self.polar(px, py, cell)
         if r < 8: return                                  # at the spindle the angle means nothing
         d = (a - self.angle + math.pi) % (2 * math.pi) - math.pi; self.angle = a
-        pos = self.deck.turn(d / (2 * math.pi)); self.turned = (pos - self.deck.pos0) / scratch.TURN
+        self.deck.top = scratch.TOP * n; pos = self.deck.turn(n * d / (2 * math.pi)); self.turned = (pos - self.deck.pos0) / scratch.TURN
         self.draw()
         if self.total > 0: self.bar.position(pos, self.total)
     def draw(self):
@@ -259,9 +266,13 @@ class Record:
         self.deck.release(); threading.Thread(target=self.finish, args=(self.shown, self.n), daemon=True).start()
     def finish(self, shown, n):                              # back to nowplaying.sh once the player is back
         while self.deck.busy: time.sleep(0.02)
-        try: os.unlink(self.flag)
+        try:
+            if self.bar and shown is not None:            # nowplaying.sh carries on from this angle
+                with open(os.path.join(RUN, "let-go"), "w") as f: f.write(f"{shown}\n")
+            os.unlink(self.flag)
         except OSError: pass
-        self.left = shown; self.bar.release()
+        self.left = shown
+        if self.bar: self.bar.release()
         time.sleep(1.2)                                   # until nowplaying.sh has drawn the spinning one
         if shown is not None and self.n == n: self.left = None; put(f"\x1b_Ga=d,d=I,i={7100 + shown},q=2\x1b\\".encode())
 
@@ -312,9 +323,14 @@ def main():
             try: data = os.read(tty, 4096)
             except OSError: break
             if not data: break
-            for k in KEY.findall(data) or [k for k in (data,) if k in (b" ", b"\r", b"\n")]:
+            for k in KEY.findall(data) or [k for k in (data,) if k in (b"\r", b"\n", b"\x1b")]:
                 try: KEYS.sendto(k, VISUALIZER)
                 except OSError: pass
+            if data == b" ":                               # play or pause
+                now = record.deck.now(); player = now[0] if now else ""
+                try: player = player or open(os.path.join(RUN, "last"), encoding="utf-8").read()      # nothing playing: the last one
+                except (OSError, UnicodeDecodeError): pass
+                if player: launch(f"musicviz://ctl/{player}?cmd=play-pause")
             buf += data; last = 0
             for m in MOUSE.finditer(buf):
                 last = m.end(); b, px, py = (int(g) for g in m.groups()[:3]); up = m.group(4) == b"m"
@@ -328,7 +344,7 @@ def main():
                 if b & 128 or b & 3: continue              # side, middle and right buttons
                 if turning:
                     if up: record.release(); turning = False
-                    elif b & 32: record.move(px, py, cell)
+                    elif b & 32: record.move(px, py, cell, FAST if b & 4 else 1)
                     continue
                 if not up and not b & 32:
                     if what == "rec" and record.on(px, py, cell): record.take(px, py, cell); what, until, turning = "", 0.0, True; continue

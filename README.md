@@ -16,7 +16,7 @@
 - **Remembers what played last.** Pausing keeps that app on the panel for 15 seconds, even if other players are paused too. Then it shows "Nothing playing".
 - **Pops out** on KDE Plasma, so you can keep it above your other windows. See [Pop it out](#pop-it-out).
 - **Reads local files,** including their tags and embedded covers.
-- **Stays useful when nothing is playing,** with buttons for Spotify, SoundCloud, YouTube, Elisa and Firefox.
+- **Stays useful when nothing is playing,** with an empty record and buttons for Spotify, SoundCloud, YouTube, Elisa and Firefox. The first three switch to a tab that's already open, if they can. See [Switching to open tabs](#switching-to-open-tabs).
 - **Recognizes ads** where it can, and dims skip and seek while they play.
 
 ## Screenshots
@@ -29,7 +29,7 @@
 |---|---|
 | ![morning routine house mix pt.3 by gesus8 on YouTube](screenshots/youtube.png) | ![Unspoken Thoughts by Rad&Co in Elisa](screenshots/elisa.png) |
 
-These show the author's desktop, with the window at 1008x550 and the bars closer to the bottom edge than the package's default. The background is the wallpaper showing through. They show an older layout. Now the text is centered in line with the buttons, with the record to its left. The progress bar runs across the panel with the time on its left and the length on its right, the volume is right of the buttons, and there's no record while nothing plays.
+These show the author's desktop, with the window at 1008x550 and the bars closer to the bottom edge than the package's default. The background is the wallpaper showing through. They show an older layout. Now the text is centered in line with the buttons, with the record to its left. The progress bar runs across the panel with the time on its left and the length on its right, and the volume is right of the buttons. [Pictures of the visualizers](#pictures) show the current one.
 
 ## Compatibility
 
@@ -55,6 +55,7 @@ It was developed on one computer:
 - **Multiple monitors.** `--pin` uses the primary screen, and there's no option to choose another.
 - **Other desktops,** such as GNOME, Hyprland and Sway.
 - **Clicking a playlist line.** Spotify, SoundCloud and YouTube playlists have all been detected while playing, but the links haven't been clicked.
+- **Switching to open tabs** with the browser script or Plasma Integration. Both have only been checked with simulated tabs. Switching through the browser itself has been run once, with YouTube in Firefox.
 - **Scratching on plain PulseAudio.** It was made on PipeWire, and has had its scripted checks mostly on Spotify.
 - **The package's close icon, and opening apps over the fullscreen panel.** The author uses a separate version of these two. The package's haven't been run.
 - **The Arch package.** It hasn't been built or run on Arch by the author.
@@ -84,7 +85,7 @@ That's all you need. The two add-ons below are optional.
 
 ### SoundCloud and YouTube
 
-These browser scripts let the panel control the volume on YouTube, YouTube Music and SoundCloud pages, and show the [playlist](#playlists) you're playing from. On SoundCloud, they also open track, artist and album pages without stopping the music.
+These browser scripts let the panel control the volume on YouTube, YouTube Music and SoundCloud pages, show the [playlist](#playlists) you're playing from, and [switch to their tabs](#switching-to-open-tabs). On SoundCloud, they also open track, artist and album pages without stopping the music.
 
 1. Install Violentmonkey for [Firefox](https://addons.mozilla.org/firefox/addon/violentmonkey/) or [another browser](https://violentmonkey.github.io/get-it/).
 2. Start `music-viz` and leave it running. It serves the scripts from your own computer.
@@ -149,6 +150,18 @@ When a song plays from a playlist, the panel shows its name above the source lin
 - **SoundCloud:** sets and playlists. Albums and EPs are shown on the album line instead. A private set shows the name from its address, and a personal mix shows as "SoundCloud playlist".
 - **YouTube:** playlists, albums, mixes, Watch later and Liked videos. Public names are looked up on YouTube. Private playlists and mixes get their name from the page through the script; without it they show as "Playlist" or "Mix".
 
+## Switching to open tabs
+
+The Spotify, SoundCloud and YouTube buttons look for a tab of that site before they open a new one or just bring up the browser. With several sites open in one browser, they can tell them apart. They try, in this order:
+
+| Way | Finds | Needs |
+|---|---|---|
+| The [Page volume and playlists](#soundcloud-and-youtube) script, 1.4 or newer | SoundCloud, YouTube and YouTube Music tabs that have played something | Violentmonkey |
+| The browser itself | The tab its media keys control | Nothing |
+| [Plasma Integration](https://community.kde.org/Plasma/Browser_Integration) | Any open tab of the three, including Spotify's web player | KDE Plasma and the browser add-on |
+
+The Spotify button goes to the Spotify app first if it's running. If no tab is found, the buttons open the app or a new tab.
+
 ## Customize
 
 Copy the example config, edit it and restart `music-viz`:
@@ -206,45 +219,52 @@ On Plasma, the icon at the top right of the panel keeps it in view. It works whe
 
 ## Controls
 
-| Where | Click or drag | Scroll | Shift + scroll |
+| Where | Click or drag | Scroll | With Shift |
 |---|---|---|---|
-| Record | Drag to scratch | 1/8 turn | 5/8 turn |
+| Record | Drag to scratch | 1/8 turn | 5/8 turn, and dragging turns it 5 times as far |
 | Progress bar | Seek | 2 seconds | 10 seconds |
 | Volume bar | Change the volume | 1% | 5% |
 | Title, artist, album, playlist, source | Click to open the page or jump to the playing app | | |
 | Previous, play/pause, next | Click to control playback | | |
 | Icon at the top right (Plasma) | Click to [pop the panel out](#pop-it-out) or put it back | | |
 | Cross at the top right (while pinned) | Click to close the panel | | |
-| Visualizer | Click to open the menu | The next one or the one before | |
+| Visualizer | Left click for the one before, right click for the next one | The next one or the one before | |
 | Arrows and menu button under the visualizer | Click to cycle or open the menu | | |
+| Corners under the visualizer | Click to show only the visualizer, or both again | | |
+| Crossed-out eye under the visualizer | Click to hide the visualizer | | |
+| Chart at the top right | Click to hide the visualizer or show it again | | |
 
 Scrolling up goes forward or louder. A title, artist, album or playlist that doesn't fit slides back and forth.
 
 ### Scratching
 
-Grabbing the record stops the music. Turning it plays the song at your hand's speed, and letting go spins it back up. One turn is 1.8 seconds of music, as on a 33 1/3 rpm record.
+Grabbing the record stops the music. Turning it plays the song at your hand's speed, and letting go spins it back up. One turn is 1.8 seconds of music, as on a 33 1/3 rpm record. When you pause, the record stops at the angle it's at, and it goes on from there.
 
 Players can't play backwards or at other speeds, so the panel plays back audio it heard from them. That has limits:
 
 - **Backwards:** real audio for what you've heard of the song since you last skipped around in it, up to 90 seconds. Further back, nearby audio is mirrored.
 - **Forwards,** past where you grabbed it: mirrored audio for streams, because the rest hasn't arrived yet. Local files use the real audio.
-- **Browsers** may land up to a second off.
+- **Browsers** may land up to a second off. If a site keeps sounding after the pause, its stream is muted while you hold the record.
+- **Several tabs playing:** the panel listens to the one with the song's title in its name, otherwise to one that makes a sound. A quiet song in an unnamed tab can get mixed up with another.
 - **Ads,** and anything else that can't seek, can't be scratched.
+
+With nothing playing, the empty record can be scratched too, just for fun. It plays a made-up voice and changes nothing in your players.
 
 ## Visualizers
 
-The bar under the visualizer has arrows to cycle and a button for the menu, which lists them all. The panel remembers your choice.
+The bar under the visualizer has arrows to cycle and a button for the menu, which lists them all. The two buttons after that show only the visualizer, or hide it. The panel starts with both. The panel remembers your choice.
 
 With the keyboard, click the panel first so it has the focus:
 
 | Keys | Player or visualizer | Menu |
 |---|---|---|
-| Right, Down | Next visualizer | Move |
-| Left, Up | The one before | Move |
-| Space, Enter | Next visualizer | Pick |
+| Right, Up | Next visualizer | Move |
+| Left, Down | The one before | Move |
+| Enter | Open the menu | Pick |
+| Space | Play or pause | Play or pause |
 | Escape | | Close |
 
-A panel pinned with an older version can't take the focus: run `music-viz --pin` again. The menu's arrow keys, Space and Enter, and the new pin rule haven't been tested by the author.
+A panel pinned with an older version can't take the focus: run `music-viz --pin` again. The menu's arrow keys and Enter, Space, and the new pin rule haven't been tested by the author.
 
 After cava come:
 
@@ -254,6 +274,52 @@ After cava come:
 - **Plots:** recurrence, Poincaré, delay embedding, histogram, Chladni plate
 
 These are live versions of the visualizers in [LSaO](https://github.com/aaronfbianchi/LSaO-visualizer) (Linear Spectrum and Oscilloscope Visualizer) by Aaron F. Bianchi, which can also export videos. They were written from its description and use none of its code, so they look different. They use `bar_colors`.
+
+### Pictures
+
+The menu:
+
+![The visualizer menu, over Babydoll by Jamie Miller](screenshots/visualizers/menu.png)
+
+The visualizers, each with a song from Spotify's Today's Top Hits (December 2, 2026):
+
+| **cava** | **Linear spectrum** |
+|---|---|
+| ![cava: BbY WOW by KAROL G](screenshots/visualizers/cava.png) | ![Linear spectrum: Flower In A Hurricane by Justice](screenshots/visualizers/linear-spectrum.png) |
+
+| **Spectrum (dB)** | **Spectral balance** |
+|---|---|
+| ![Spectrum (dB): Nicole Kidman by ADÉLA](screenshots/visualizers/spectrum-db.png) | ![Spectral balance: Housewife by Tate McRae](screenshots/visualizers/spectral-balance.png) |
+
+| **Spectrogram** | **Short waveform** |
+|---|---|
+| ![Spectrogram: Earrings by Malcolm Todd](screenshots/visualizers/spectrogram.png) | ![Short waveform: Stop The Wedding! by Ashe](screenshots/visualizers/short-waveform.png) |
+
+| **Long waveform** | **Envelope** |
+|---|---|
+| ![Long waveform: the cure by Olivia Rodrigo](screenshots/visualizers/long-waveform.png) | ![Envelope: Great Expectation by SIENNA SPIRO](screenshots/visualizers/envelope.png) |
+
+| **Oscilloscope** | **Vectorscope** |
+|---|---|
+| ![Oscilloscope: Loser by Tame Impala](screenshots/visualizers/oscilloscope.png) | ![Vectorscope: hate that i made you love me by Ariana Grande](screenshots/visualizers/vectorscope.png) |
+
+| **Polar oscilloscope** | **Stereo polar oscilloscope** |
+|---|---|
+| ![Polar oscilloscope: Go Easy (from GTAVI: The Album) by Dua Lipa](screenshots/visualizers/polar-oscilloscope.png) | ![Stereo polar oscilloscope: Coming Up Roses by Harry Styles](screenshots/visualizers/stereo-polar-oscilloscope.png) |
+
+| **Recurrence plot** | **Poincaré plot** |
+|---|---|
+| ![Recurrence plot: Choosin' Texas by Ella Langley](screenshots/visualizers/recurrence-plot.png) | ![Poincaré plot: Man I Need by Olivia Dean](screenshots/visualizers/poincare-plot.png) |
+
+| **Delay embedding** | **Histogram** |
+|---|---|
+| ![Delay embedding: Self Aware by Temper City](screenshots/visualizers/delay-embedding.png) | ![Histogram: Patient Zero by Taylor Swift](screenshots/visualizers/histogram.png) |
+
+| **Chladni plate** |
+|---|
+| ![Chladni plate: Dai Dai by Shakira](screenshots/visualizers/chladni-plate.png) |
+
+These were taken at 1008x490 with the default colors and an opaque background. Since then, the two spectrums grow both ways from the middle, and the panel has buttons to show only one half.
 
 ## Troubleshooting
 
@@ -272,6 +338,8 @@ The visualizers other than cava keep the last second of what your default output
 
 While music plays, the panel keeps up to about 90 seconds of the playing app's audio in memory, for scratching. It records only that app's stream, is set not to switch to another source such as a microphone, and never saves the audio to disk.
 
+The buttons that show only one half of the panel use kitty's remote control, through a socket in your own runtime directory. Programs in the window can't use it by printing text.
+
 The relay for the add-ons only accepts connections from your own computer (`127.0.0.1:8974`). To find links, playlist names and cover art, the panel contacts Spotify, SoundCloud, YouTube and the servers hosting the art, which can reveal what you're playing. The Spotify add-on and the page volume script tell the relay which playlist is playing. The relay takes that only from the Spotify app, or with a header other websites can't send, and websites can't read it.
 
 ## For developers
@@ -282,6 +350,7 @@ The relay for the add-ons only accepts connections from your own computer (`127.
 | `nowplaying.sh` | Draws the panel |
 | `panel-mouse.py` | Handles clicks, drags and scrolling |
 | `musicviz-url.sh`, `focus-app.sh`, `spotify-open.sh` | Act on clicked links |
+| `focus-tab.py` | Switches to a site's tab that's already open |
 | `volume.sh` | Reads and sets the volume |
 | `scratch.py` | Turntable: keeps recent audio and plays it at the record's speed |
 | `make-record.sh`, `make-volbar.py`, `make-seekbar.py` | Draw the record and the bars |
