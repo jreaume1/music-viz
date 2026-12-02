@@ -367,6 +367,26 @@ while :; do
     generic=1; title="Advertisement"; [[ $url == *youtube* ]] && artist="Sponsored" || artist="Sponsored"
   fi
   shopt -u nocasematch
+  # Firefox's own player often has no cover (SoundCloud): the same tab on another player
+  # (Plasma Browser Integration) can have it
+  if [[ -z $art && $url == http* ]] && ((!generic)); then
+    for q in $(playerctl -l 2>/dev/null); do
+      [[ $q != "$p" && $(playerctl -p "$q" metadata xesam:url 2>/dev/null) == "$url" ]] || continue
+      art=$(playerctl -p "$q" metadata mpris:artUrl 2>/dev/null); [[ -n $art ]] && break
+    done
+  fi
+  # covers in temporary files (browsers, Plasma Browser Integration) are deleted when the song changes:
+  # keep a copy, named after what's in it
+  if [[ $art == file://* && $art != "file://$CACHE/"* ]]; then
+    ap=$(python3 -Ic 'import sys,urllib.parse;print(urllib.parse.unquote(sys.argv[1][7:]))' "$art")
+    am=$(stat -c '%Y %s' "$ap" 2>/dev/null)
+    if [[ -n $am && "$ap|$am" == "${tmp_art_of-}" ]]; then art=$tmp_art
+    elif [[ -s $ap ]]; then
+      mkdir -p "$CACHE/data"; dk=$CACHE/data/$(md5sum < "$ap" | cut -c1-16)
+      [[ -s $dk ]] || { cp "$ap" "$dk.tmp" 2>/dev/null && mv "$dk.tmp" "$dk"; }
+      if [[ -s $dk ]]; then art="file://$dk"; tmp_art_of="$ap|$am"; tmp_art=$art; fi
+    fi
+  fi
   len=$(playerctl -p "$p" metadata mpris:length 2>/dev/null)
   [[ -e $RUN/drag-seek ]] && bar_hold=1 || bar_hold=0
   pos=$(playerctl -p "$p" position 2>/dev/null)
@@ -387,16 +407,6 @@ while :; do
     firefox|chrom*|brave*|librewolf|google-chrome*|microsoft-edge*|vivaldi|opera) heard_seeks; keep_pos "$gave"
       [[ $kp_key == "$p|$title" ]] && { [[ ${len_key-} == "$kp_key" ]] && l=$len_last || l=""; printf '%s\n' "$kp_key" "$l" "$kp_ms" "$kp_at" "$kp_st" > "$POS"; } ;;
   esac
-
-  # --- vinyl: build once per cover art (in background), spin while playing
-  key=$(printf '%s' "${art:-$title}" | md5sum | cut -c1-16); rec=$CACHE/$key
-  if [[ ! -f $rec/spin.gif && ! -f $rec/.building ]]; then
-    mkdir -p "$rec"; touch "$rec/.building"
-    ( "$DIR/make-record.sh" "$art" "$rec" >/dev/null 2>&1; rm -f "$rec/.building" ) &
-  fi
-  look
-  ((fresh || TW == 0)) && { widest "$title" "$artist" "$album"; beside "$REPLY"; }      # (again below, with all the lines)
-  place "$img"; turn
 
   # --- text
   status_icon() { case $st in Playing) icon=$'';; Paused) icon=$'';; *) icon=$'';; esac; }
@@ -463,9 +473,10 @@ while :; do
       # uploader's channel/profile (cached per video/track; see uploader.sh)
       lf=$CACHE/links/$(printf '%s|%s|%s' "$page" "$title" "$artist" | md5sum | cut -c1-16)
       ((generic)) && lf=/dev/null/none
-      sc_track=""; sc_au=""; sc_dur=""; sc_alb=""; sc_alb_url=""
+      sc_track=""; sc_au=""; sc_dur=""; sc_alb=""; sc_alb_url=""; sc_art=""; res=()
       if [[ -s $lf ]]; then
         mapfile -t res < "$lf"; au=${res[0]}; tu=${res[1]}; dur=${res[2]}
+        [[ ${res[6]} == https://* ]] && sc_art=${res[6]}
         [[ $dur =~ ^[0-9]+$ ]] && sc_dur=$dur
         [[ $au == https://* ]] && { a_url=$(ob "$au"); sc_au=$au; }
         [[ $tu == https://* && $tu != "$page" ]] && sc_track=$tu
@@ -473,14 +484,34 @@ while :; do
           sc_alb=${res[3]}; sc_alb_url=${res[4]}; typ=${res[5]^^}; [[ $typ == ALBUM ]] && typ=Album
           [[ ${sc_alb^^} != *"${typ^^}"* ]] && sc_alb="$sc_alb · $typ"
         fi
-      elif ((!generic)) && [[ ! -e $lf.lock ]]; then
+      fi
+      # (asked again for what was saved before the cover was: "v2" after its 7 lines)
+      if ((!generic)) && [[ ${res[7]-} != v2 && ! -e $lf.lock ]]; then
         mkdir -p "$CACHE/links"; touch "$lf.lock"
         ( out=$("$DIR/uploader.sh" "$sname" "$page" "$title" "$artist")
-          [[ $out == https://* || $out == *$'\n'https://* ]] && printf '%s\n' "$out" > "$lf"; sleep 30; rm -f "$lf.lock" ) &
+          if [[ $out == https://* || $out == *$'\n'https://* ]]; then
+            mapfile -t r <<<"$out"; r+=("" "" "" "" "" "" ""); printf '%s\n' "${r[@]:0:7}" v2 > "$lf"; fi
+          sleep 30; rm -f "$lf.lock" ) &
       fi
       t_url=$url ;;
     *) t_url=$url; a_url=""; l_url="" ;;
   esac
+
+  # --- vinyl: build once per cover art (in background), spin while playing
+  # no cover from the player: the site's own (YouTube's thumbnail, SoundCloud's artwork from uploader.sh)
+  if [[ -z $art ]] && ((!generic)); then
+    if [[ $sname == YouTube && -n $vid ]]; then art=https://i.ytimg.com/vi/$vid/mqdefault.jpg      # (16:9 without bars)
+    elif [[ $sname == SoundCloud ]]; then art=$sc_art; fi
+  fi
+  ((generic)) && art=""      # ads: not the song's cover
+  key=$(printf '%s' "${art:-$title}" | md5sum | cut -c1-16); rec=$CACHE/$key
+  if [[ ! -f $rec/spin.gif && ! -f $rec/.building ]]; then
+    mkdir -p "$rec"; touch "$rec/.building"
+    ( "$DIR/make-record.sh" "$art" "$rec" >/dev/null 2>&1; rm -f "$rec/.building" ) &
+  fi
+  look
+  ((fresh || TW == 0)) && { widest "$title" "$artist" "$album"; beside "$REPLY"; }      # (again below, with all the lines)
+  place "$img"; turn
   ((generic)) && { a_url=""; l_url=""; sc_track=""; sc_alb=""; }   # ads: nothing to link to
   if [[ -n $lpath ]]; then   # local file: album/folder line shows the file in Dolphin
     a_url=""; l_url="musicviz://reveal/$p?path=$(urlenc "$lpath")"

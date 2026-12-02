@@ -1,5 +1,5 @@
 pkgname=music-viz-git
-pkgver=r24.f950366
+pkgver=r26.85a6434
 pkgrel=1
 pkgdesc="Now-playing terminal panel with a spinning record, controls and cava"
 arch=('any')
