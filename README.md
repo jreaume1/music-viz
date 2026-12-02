@@ -14,6 +14,20 @@
 - **Stays useful when nothing is playing,** with buttons for Spotify, SoundCloud, YouTube, Elisa and Firefox.
 - **Recognizes ads** where it can, and dims skip and seek while they play.
 
+## Screenshots
+
+| Spotify | SoundCloud |
+|---|---|
+| ![Karma Police by Radiohead on Spotify](screenshots/spotify.png) | ![Jimmy Cooks by Drake feat. 21 Savage on SoundCloud](screenshots/soundcloud.png) |
+| *Karma Police*, Radiohead | *Jimmy Cooks (feat. 21 Savage)*, Drake |
+
+| YouTube | Elisa (local FLAC file) |
+|---|---|
+| ![morning routine house mix pt.3 by gesus8 on YouTube](screenshots/youtube.png) | ![Unspoken Thoughts by Rad&Co in Elisa](screenshots/elisa.png) |
+| *[morning routine house mix pt.3](https://www.youtube.com/watch?v=9LK4-AjwWGY&t=504s)*, gesus8 | *Unspoken Thoughts*, Rad&Co |
+
+These show the author's desktop, with the window at 1008x550 and the bars closer to the bottom edge than the package's default. The background is the wallpaper showing through.
+
 ## Compatibility
 
 music-viz is built for **KDE Plasma on Wayland**. The panel itself should run elsewhere, but pinning it and raising app windows both need Plasma.
