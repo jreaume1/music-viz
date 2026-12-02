@@ -2,7 +2,7 @@
 
 **A now-playing panel for your Linux desktop.** Your album art spins on a vinyl record, the track info and controls are clickable, and a [cava](https://github.com/karlstav/cava) visualizer moves along underneath. It all runs inside a [kitty](https://sw.kovidgoyal.net/kitty/) terminal window.
 
-![Karma Police by Radiohead, playing on Spotify](screenshots/spotify.png)
+![The panel with nothing playing](screenshots/idle.png)
 
 ## What it does
 
@@ -19,12 +19,10 @@
 | Spotify | SoundCloud |
 |---|---|
 | ![Karma Police by Radiohead on Spotify](screenshots/spotify.png) | ![Jimmy Cooks by Drake feat. 21 Savage on SoundCloud](screenshots/soundcloud.png) |
-| *Karma Police*, Radiohead | *Jimmy Cooks (feat. 21 Savage)*, Drake |
 
 | YouTube | Elisa (local FLAC file) |
 |---|---|
 | ![morning routine house mix pt.3 by gesus8 on YouTube](screenshots/youtube.png) | ![Unspoken Thoughts by Rad&Co in Elisa](screenshots/elisa.png) |
-| *[morning routine house mix pt.3](https://www.youtube.com/watch?v=9LK4-AjwWGY&t=504s)*, gesus8 | *Unspoken Thoughts*, Rad&Co |
 
 These show the author's desktop, with the window at 1008x550 and the bars closer to the bottom edge than the package's default. The background is the wallpaper showing through.
 
