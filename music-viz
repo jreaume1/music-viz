@@ -63,12 +63,12 @@ fi
 trap '[[ -n $relay ]] && kill "$relay" 2>/dev/null; [[ -n $MUSICVIZ_POP ]] && python3 -I "$share/pin.py" home' EXIT
 remote=()      # lets the panel's buttons show only one half (a socket of yours alone: not the programs in the window)
 if [[ -n ${XDG_RUNTIME_DIR-} ]]; then remote=(-o allow_remote_control=socket-only --listen-on "unix:$XDG_RUNTIME_DIR/music-viz-kitty-$$"); fi
-session=$share/session.conf mac=()
+session=$share/session.conf os=(--class pinned-music)      # (kitty on macOS has no window classes)
 if [[ $share != /usr/share/music-viz ]]; then      # run from where it was cloned to (macOS)
   s=$(<"$session"); printf '%s\n' "${s//\/usr\/share\/music-viz/"$share"}" > "$cache/session.conf"; session=$cache/session.conf
 fi
-[[ $OSTYPE == darwin* ]] && mac=(-o macos_quit_when_last_window_closed=yes -o "env=PATH=$PATH")
-kitty "${remote[@]}" "${mac[@]}" --class pinned-music --title "Needle Drop" \
+[[ $OSTYPE == darwin* ]] && os=(-o macos_quit_when_last_window_closed=yes -o "env=PATH=$PATH")
+kitty "${remote[@]}" "${os[@]}" --title "Needle Drop" \
   -o font_family="${c[font]}" -o font_size="${c[font_size]}" \
   -o background="${c[background]}" -o background_opacity="${c[opacity]}" \
   -o remember_window_size=no -o initial_window_width="${c[width]}" -o initial_window_height="${c[height]}" \
