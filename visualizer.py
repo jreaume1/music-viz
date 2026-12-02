@@ -1,15 +1,24 @@
 #!/usr/bin/env python3
-"""The visualizer under the panel. Left click: the next one, right click: the one before.
+"""The visualizer under the panel. The bar below it has arrows to cycle through them and opens the menu; so does
+a click on the visualizer. Scrolling over it, the arrow keys, Space and Enter cycle too.
 The first is cava. The others are live takes on the visualizers of LSaO (Linear Spectrum and Oscilloscope
 Visualizer) by Aaron F. Bianchi, https://github.com/aaronfbianchi/LSaO-visualizer, drawn with braille dots.
 They were written from its description: none of its code is used."""
-import array, collections, math, os, pty, re, select, signal, subprocess, sys, termios, threading, time, traceback, tty
+import array, collections, fcntl, math, os, pty, re, select, signal, socket, struct, subprocess, sys, termios, threading, time, traceback, tty
 RATE, FPS = 44100, 30
 KEEP = RATE * 4                    # bytes of sound kept: one second of 16 bit stereo
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "music-viz")
 CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
 CAVA = os.environ.get("MUSICVIZ_CAVA", "")                 # cava's config; "" = its own
-CLICK = re.compile(rb"\x1b\[<(\d+);\d+;\d+([Mm])")
+MOUSE = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
+# the end of some output when it's cut off inside an escape sequence or a character
+CUT = re.compile(rb"(?:\x1b(?:\[[0-?]*[ -/]*|[()*+]|\][^\x07\x1b]*\x1b?)?|[\xc2-\xdf]|[\xe0-\xef][\x80-\xbf]?|[\xf0-\xf4][\x80-\xbf]{0,2})$")
+DIM, MAIN = (f"\x1b[38;2;{os.environ.get(k) or v}m" for k, v in (("MUSICVIZ_DIM", "120;120;140"), ("MUSICVIZ_MAIN", "255;94;241")))
+NAME = 27                          # width of the name in the bar
+KEY = re.compile(rb"\x1b[\[O]([ABCD])")
+KEYS = {b"A": "up", b"B": "down", b"C": "right", b"D": "left"}
+INPUTS = [0]                       # and the socket where panel-mouse.py passes on keys
+SOCKET = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "music-viz-visualizer.sock")
 BIT = ((1, 8), (2, 16), (4, 32), (64, 128))                # braille: value of the dot in row y, column x of a cell
 RUN = [[[sum(BIT[k][x] for k in range(a, b + 1)) for b in range(4)] for a in range(4)] for x in range(2)]
 NIB = [[sum(BIT[k][x] for k in range(4) if n >> k & 1) for n in range(16)] for x in range(2)]
@@ -216,6 +225,7 @@ MODES = [("cava", None), ("linear spectrum", linear_spectrum), ("spectrum (dB)",
          ("oscilloscope", oscilloscope), ("vectorscope", vectorscope), ("polar oscilloscope", polar),
          ("stereo polar oscilloscope", stereo_polar), ("recurrence plot", recurrence), ("Poincaré plot", poincare),
          ("delay embedding", delay_embedding), ("histogram", histogram), ("Chladni plate", chladni)]
+GROUPS = [("Spectrum", 0, 5), ("Waveform", 5, 8), ("Oscilloscope", 8, 12), ("Plots", 12, 17)]      # the menu: name, modes from, to
 
 def colors():
     """The bar colors of cava's config, bottom to top."""
@@ -233,48 +243,162 @@ def write(text): sys.stdout.buffer.write(text.encode()); sys.stdout.buffer.flush
 def ready():
     tty.setcbreak(0); write("\x1b[?1000h\x1b[?1006h\x1b[?25l\x1b[0m\x1b[2J")
 
-def clicked(wait):
-    """1 or -1 when the pane is clicked within wait seconds, else 0."""
-    if not select.select([0], [], [], max(0.0, wait))[0]: return 0
-    data = os.read(0, 4096)
-    if not data: sys.exit(0)
-    for b, kind in CLICK.findall(data):
-        if kind == b"M" and b in (b"0", b"2"): return 1 if b == b"0" else -1
+def listen():
+    """Opens the socket for the keys pressed in the panel above."""
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); s.setblocking(False)
+        try: os.unlink(SOCKET)
+        except FileNotFoundError: pass
+        s.bind(SOCKET); INPUTS.append(s)
+    except OSError: pass
+
+def events(wait):
+    """Mouse events within wait seconds: (button, column, row, pressed); keys: (name, 0, 0, True)."""
+    out = []
+    for i in select.select(INPUTS, [], [], max(0.0, wait))[0]:
+        if i == 0:
+            data = os.read(0, 4096)
+            if not data: sys.exit(0)
+        else:
+            try: data = i.recv(256)
+            except OSError: continue
+        out += [(int(b), int(x), int(y), k == b"M") for b, x, y, k in MOUSE.findall(data)]
+        out += [(KEYS[k], 0, 0, True) for k in KEY.findall(data)]
+        if data in (b"\r", b"\n", b" "): out.append(("enter", 0, 0, True))
+        if data == b"\x1b": out.append(("escape", 0, 0, True))
+    return out
+
+def bar_at(cols):
+    """Columns of the bar's left arrow, right arrow and menu button."""
+    a = max(1, (cols - NAME - 10) // 2 + 1)
+    return a, a + NAME + 5, a + NAME + 9
+
+def bar(i):
+    """The bar in the last row, for mode i."""
+    cols, rows = os.get_terminal_size(1); a, b, m = bar_at(cols)
+    return (f"\x1b[{rows};1H\x1b[0m\x1b[K{DIM}\x1b[{rows};{a}H\uf053  {MAIN}{MODES[i][0]:^{NAME}}"
+            f"\x1b[{rows};{b}H{DIM}\uf054\x1b[{rows};{m}H\uf0c9\x1b[0m")
+
+def chosen(wait):
+    """What the mouse asks for within wait seconds: 1 or -1 to cycle, "menu", or 0."""
+    for b, x, y, pressed in events(wait):
+        if not pressed: continue
+        if b in (65, "right", "down", "enter"): return 1      # 65, 64: scrolled down, up
+        if b in (64, "left", "up"): return -1
+        if b != 0: continue
+        cols, rows = os.get_terminal_size(1); left, right, _ = bar_at(cols)
+        if y == rows and abs(x - left) <= 1: return -1
+        if y == rows and abs(x - right) <= 1: return 1
+        return "menu"
     return 0
 
-def cava():
-    """Runs cava until a click; it gets a terminal of its own to read from, so clicks stay here."""
-    a, b = pty.openpty(); p = None
+def layout(cols, rows):
+    """The menu: (column, row, text, mode or None for a heading)."""
+    wide = [max(len(MODES[k][0]) for k in range(a, b)) + 2 for _, a, b in GROUPS]
+    total = sum(wide) + 4 * (len(GROUPS) - 1); items = []
+    if total <= cols and rows >= 8:
+        x, top = (cols - total) // 2 + 1, max(1, (rows - 8) // 2 + 1)
+        for (name, a, b), w in zip(GROUPS, wide):
+            items.append((x + 2 + (w - 2 - len(name)) // 2, top, name, None))      # in the middle of its column
+            items += [(x, top + 2 + k - a, MODES[k][0], k) for k in range(a, b)]
+            x += w + 4
+    else:                                              # no room for the groups: one list, in columns
+        w = max(len(m[0]) for m in MODES) + 4; n = max(1, min(cols // w, len(MODES))); high = -(-len(MODES) // n)
+        x, top = max(1, (cols - n * w) // 2 + 1), max(1, (rows - high) // 2 + 1)
+        items = [(x + k // high * w, top + k % high, m[0], k) for k, m in enumerate(MODES) if top + k % high <= rows]
+    return items
+
+def move(items, k, key):
+    """The mode an arrow key goes to from mode k in the menu."""
+    spots = {m: (x, y) for x, y, _, m in items if m is not None}
+    if k not in spots: return next(iter(spots), k)
+    x, y = spots[k]
+    if key in ("up", "down"):
+        column = sorted((b, m) for m, (a, b) in spots.items() if a == x); n = column.index((y, k))
+        return column[(n + (1 if key == "down" else -1)) % len(column)][1]
+    xs = sorted({a for a, _ in spots.values()}); to = xs[(xs.index(x) + (1 if key == "right" else -1)) % len(xs)]
+    return min((abs(b - y), m) for m, (a, b) in spots.items() if a == to)[1]
+
+def menu(i):
+    """Lets the user pick a mode, with the mouse or the arrow keys and Enter or Space. Returns it, or i when they click
+    somewhere else or press Escape."""
+    size, hover = None, i; write("\x1b[?1003h"); draw = True
+    while True:
+        new = os.get_terminal_size(1)
+        if new != size: size, draw = new, True; items = layout(*size)
+        if draw:
+            out = ["\x1b[?2026h\x1b[0m\x1b[2J"]
+            for x, y, text, k in items:
+                if k is None: out.append(f"\x1b[{y};{x}H{DIM}\x1b[1m{text}\x1b[0m"); continue
+                mark = "\u25cf " if k == i else "  "
+                out.append(f"\x1b[{y};{x}H{MAIN if k in (i, hover) else ''}{mark}" + ("\x1b[4m" if k == hover else "") + f"{text}\x1b[0m")
+            write("".join(out) + "\x1b[?2026l"); draw = False
+        for b, x, y, pressed in events(0.5):
+            if b == "enter": return i if hover is None else hover
+            if b == "escape": return i
+            if b in KEYS.values(): hover, draw = move(items, i if hover is None else hover, b), True; continue
+            if isinstance(b, str): continue
+            at = next((k for cx, cy, text, k in items if k is not None and cy == y and cx <= x < cx + len(text) + 2), None)
+            if at != hover: hover, draw = at, True
+            if pressed and b == 0: return i if at is None else at
+
+def cava(i):
+    """Runs cava until the mouse asks for something. It draws on a terminal of its own, a row shorter than the
+    pane: what it draws is passed on, which leaves the last row for the bar."""
+    a, b = pty.openpty(); p = size = None; left = b""
     try:
-        try: p = subprocess.Popen(["cava"] + (["-p", CAVA] if CAVA else []), stdin=b)
+        try:
+            new = os.get_terminal_size(1); fcntl.ioctl(a, termios.TIOCSWINSZ, struct.pack("HHHH", max(1, new[1] - 1), new[0], 0, 0)); size = new
+            p = subprocess.Popen(["cava"] + (["-p", CAVA] if CAVA else []), stdin=b, stdout=b, stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError: return 1
+        finally: os.close(b)
+        drawn = 0.0
         while True:
-            step = clicked(0.5)
-            if step: return step
-            if p.poll() is not None: time.sleep(2); return 0
+            got = select.select([a] + INPUTS, [], [], 0.5)[0]
+            if any(k in got for k in INPUTS):
+                step = chosen(0)
+                if step: return step
+            new = os.get_terminal_size(1)
+            if new != size:
+                size = new; fcntl.ioctl(a, termios.TIOCSWINSZ, struct.pack("HHHH", max(1, new[1] - 1), new[0], 0, 0))
+                p.send_signal(signal.SIGWINCH); drawn = 0.0
+            data = b""
+            if a in got:
+                try: data = os.read(a, 65536)
+                except OSError: data = b""
+                if not data: time.sleep(2); return 0         # it ended: start it again
+                data = left + data; cut = CUT.search(data)   # never draw the bar inside a sequence
+                left = data[cut.start():] if cut else b""
+                data = data[:cut.start()] if cut else data
+            if data: sys.stdout.buffer.write(data); sys.stdout.buffer.flush()
+            if b"J" in data or b"?1049" in data or time.monotonic() - drawn > 1:      # cleared, or once a second
+                if not left: write("\x1b7" + bar(i) + "\x1b8"); drawn = time.monotonic()
     finally:
         if p and p.poll() is None:
-            p.terminate()
-            try: p.wait(2)
-            except subprocess.TimeoutExpired: p.kill(); p.wait()
-        os.close(a); os.close(b)
+            p.terminate(); end = time.monotonic() + 1
+            while p.poll() is None and time.monotonic() < end:      # it may still have something to draw
+                if select.select([a], [], [], 0.05)[0]:
+                    try: os.read(a, 65536)
+                    except OSError: time.sleep(0.02)
+            if p.poll() is None: p.kill()
+            p.wait()
+        os.close(a); write("\x1b[?1049l\x1b[r\x1b[?1l\x1b>\x1b(B\x1b[0m")      # what cava would have put back
 
-def show(name, draw, audio, grad):
-    """Draws until a click. None: it failed."""
-    STATE.clear(); size, until = None, time.monotonic() + 2
+def show(i, audio, grad):
+    """Draws mode i until the mouse asks for something. None: it failed."""
+    STATE.clear(); size, draw = None, MODES[i][1]
     while True:
         t = time.monotonic(); new = os.get_terminal_size(1)
         if new != size: size = new; STATE.clear(); write("\x1b[2J")
-        cols, rows = size
+        cols, rows = size[0], max(1, size[1] - 1)      # the last row is the bar's
         try:
             c = Canvas(cols, rows); audio.level(); draw(c, audio)
         except Exception:
             traceback.print_exc(); sys.stderr.flush(); return None
         out = ["\x1b[?2026h"]
         for r, line in enumerate(c.c): out.append(f"\x1b[{r + 1};1H{color(grad, r, rows)}" + "".join([CHARS[n] for n in line]))
-        if t < until: out.append(f"\x1b[{rows};{max(1, (cols - len(name)) // 2)}H\x1b[0m {name} ")
-        write("".join(out) + "\x1b[0m\x1b[?2026l")
-        step = clicked(t + 1 / FPS - time.monotonic())
+        write("".join(out) + bar(i) + "\x1b[?2026l")
+        step = chosen(t + 1 / FPS - time.monotonic())
         if step: return step
 
 def main():
@@ -285,12 +409,14 @@ def main():
     except (OSError, UnicodeDecodeError): name = ""
     i = next((k for k, m in enumerate(MODES) if m[0] == name), 0)
     old, audio, grad = termios.tcgetattr(0), Audio(), colors()
+    listen()
     try:
         while True:
-            ready(); name, draw = MODES[i]
-            if draw: audio.start(); step = show(name, draw, audio, grad)
-            else: audio.stop(); step = cava()
-            i = 0 if step is None else (i + step) % len(MODES)
+            ready()
+            if MODES[i][1]: audio.start(); step = show(i, audio, grad)
+            else: audio.stop(); step = cava(i)
+            if step == "menu": i = menu(i)
+            else: i = 0 if step is None else (i + step) % len(MODES)
             if step != 0:
                 with open(saved, "w", encoding="utf-8") as f: f.write(MODES[i][0])
     except KeyboardInterrupt: pass
