@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# player-app <player> [<page>]: brings that player's app to the front (and opens the page in it).
+p=$1 app=""; P=${XDG_RUNTIME_DIR:?}/players
+[[ $p =~ ^[A-Za-z0-9._-]+$ ]] || exit 1
+for f in "$P/$p" "$P/$p"* "$P"/*"$p"*; do [[ -f $f ]] && { mapfile -t l < "$f"; app=${l[13]}; break; }; done
+[[ -n $app ]] || case $p in
+  spotify*) app=com.spotify.client ;; elisa*|music*) app=com.apple.Music ;; firefox*) app=org.mozilla.firefox ;;
+  *chrom*) app=com.google.Chrome ;; safari*) app=com.apple.Safari ;; *) exit 1 ;;
+esac
+[[ $app =~ ^[A-Za-z0-9.-]+$ ]] && exec open -b "$app" ${2:+"$2"} 2>/dev/null

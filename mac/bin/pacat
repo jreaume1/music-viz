@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# pacat on macOS: plays what comes in (helper.m).
+rate=48000 vol=65536
+for a; do case $a in --rate=*) rate=${a#*=} ;; --volume=*) vol=${a#*=} ;; esac; done
+exec "${MUSICVIZ_HELPER:?}" play "$rate" "$vol"

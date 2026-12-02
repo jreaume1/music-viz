@@ -1,0 +1,40 @@
+#!/bin/sh
+# Starts the music panel on macOS: the same one as on Linux (../music-viz), with bin/ standing in for the commands
+# macOS doesn't have. See MACOS.md.
+#   music-viz            start the panel
+#   music-viz --check    what works here, to report a problem (play something first)
+mac=$(cd "$(dirname "$0")" && pwd -P) || exit 1
+for brew in "$(command -v brew)" /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$brew" ] && break; done
+[ -x "$brew" ] || { echo "music-viz: this needs Homebrew, see MACOS.md" >&2; exit 1; }
+case ${1-} in --pin|--unpin|--pop) echo "music-viz: $1 is for KDE Plasma only" >&2; exit 1 ;; esac
+MUSICVIZ_BREW=$("$brew" --prefix); MUSICVIZ_SHARE=${mac%/*}
+MUSICVIZ_HELPER=$mac/build/music-viz.app/Contents/MacOS/music-viz-helper
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz; XDG_RUNTIME_DIR=$cache/run
+PATH=$mac/bin:$MUSICVIZ_BREW/opt/coreutils/libexec/gnubin:$MUSICVIZ_BREW/opt/gnu-sed/libexec/gnubin:$MUSICVIZ_BREW/bin
+PATH=$PATH:/Applications/kitty.app/Contents/MacOS:$HOME/Applications/kitty.app/Contents/MacOS:/usr/bin:/bin:/usr/sbin:/sbin
+LANG=${LC_ALL:-${LANG:-}}; case $LANG in *UTF-8|*utf8) ;; *) LANG=en_US.UTF-8 ;; esac
+LC_NUMERIC=C; unset LC_ALL
+export MUSICVIZ_BREW MUSICVIZ_SHARE MUSICVIZ_HELPER XDG_RUNTIME_DIR PATH LANG LC_NUMERIC
+mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR" || exit 1
+
+python3 -I "$mac/players.py" 2>>"$cache/players.log" & players=$!
+trap 'kill $players 2>/dev/null' EXIT
+trap 'exit 1' HUP INT TERM
+if [ "${1-}" = --check ]; then
+  echo "macOS $(sw_vers -productVersion) $(uname -m), music-viz $(cd "$MUSICVIZ_SHARE" && git log -1 --format=%h 2>/dev/null)"
+  for c in bash python3 kitty cava media-control magick flock; do printf '%-14s %s\n' "$c" "$(command -v "$c" || echo MISSING)"; done
+  bash --version | head -1; python3 --version; kitty --version
+  if [ -x "$MUSICVIZ_HELPER" ]; then
+    echo "helper built, may record: $("$MUSICVIZ_HELPER" allowed)"
+    "$MUSICVIZ_HELPER" tap 44100 > "$XDG_RUNTIME_DIR/check" & t=$!; sleep 4; kill $t; echo "may record now: $("$MUSICVIZ_HELPER" allowed)"
+    python3 -Ic 'import array,sys
+a=array.array("h"); d=open(sys.argv[1],"rb").read(); a.frombytes(d[:len(d)//4*4])
+print(f"heard {len(a)/88200:.1f} s, loudest {max(map(abs,a),default=0)} of 32767 (0: nothing played, or recording is not allowed)")' "$XDG_RUNTIME_DIR/check"
+    rm -f "$XDG_RUNTIME_DIR/check"
+  else echo "helper NOT BUILT (run mac/install.sh again)"; sleep 4; fi
+  echo "--- macOS says this plays:"; media-control get --no-artwork 2>&1 | head -c 2000; echo
+  echo "--- players:"; for f in "$XDG_RUNTIME_DIR"/players/*; do [ -f "$f" ] && { echo "[${f##*/}]"; cat "$f"; }; done
+  echo "--- players.log:"; tail -15 "$cache/players.log"
+  exit
+fi
+bash "$MUSICVIZ_SHARE/music-viz" "$@"

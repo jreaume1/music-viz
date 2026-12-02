@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# cava on macOS: helper.m records for it, through a named pipe (so that macOS only has to allow one program to).
+run=${XDG_RUNTIME_DIR:?} real=${MUSICVIZ_BREW:?}/bin/cava
+[[ $1 == -p && -f $2 ]] || exec "$real" "$@"
+fifo=$run/cava.$$ conf=$run/cava.$$.conf
+rm -f "$run"/cava.*; mkfifo -m 600 "$fifo" || exit 1
+sed -e 's/^method = pulse/method = fifo/' -e "s#^source = auto#source = $fifo\nsample_rate = 44100\nsample_bits = 16#" "$2" > "$conf"
+"${MUSICVIZ_HELPER:?}" tap 44100 "" "$fifo" </dev/null >/dev/null 2>&1 &      # (ends with cava, which takes the place of this script)
+exec "$real" -p "$conf"

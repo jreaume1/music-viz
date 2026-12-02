@@ -5,6 +5,7 @@ DIR=$(dirname "$(readlink -f "$0")"); shopt -s extglob
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz; mkdir -p "$CACHE"
 C=$'\e[38;2;'${MUSICVIZ_ACCENT:-94;241;255}m; M=$'\e[38;2;'${MUSICVIZ_MAIN:-255;94;241}m; D=$'\e[38;2;'${MUSICVIZ_DIM:-120;120;140}m
 B=$'\e[1m'; R=$'\e[0m'
+own=Elisa; [[ $OSTYPE == darwin* ]] && own=Music      # the button for music of your own
 PAUSE_IDLE=15      # seconds paused before the panel falls back to the "Nothing playing" view
 TX=18 CTRL=8                                  # text column; row of the volume, controls and progress bar (see fit)
 printf '\e[?25l\e[2J'; trap 'printf "\e[?25h"; clear_img; clear_bar' EXIT
@@ -281,10 +282,10 @@ while :; do
     gap="    "
     # bottom row: Elisa under Spotify, Firefox under SoundCloud (padded to their 9 / 12 cells),
     # then any other open player
-    apps="$(lb elisa $'\uf001'" Elisa")  ${gap}$(lb firefox $'\uf269'" Firefox")   "
+    apps="$(lb elisa $'\uf001'" $own")  ${gap}$(lb firefox $'\uf269'" Firefox")   "
     for q in $(playerctl -l 2>/dev/null); do
       n=${q%%.*}; [[ " $seen " == *" $n "* ]] && continue; seen+=" $n"
-      case $n in spotify|firefox|elisa) continue ;;      # these already have a button
+      case $n in spotify|firefox|"${own,,}") continue ;;      # these already have a button
                  chromium) ic=$'\uf268' nm=Chromium ;; *) ic=$'\uf001' nm=$n ;; esac
       apps+=$gap$(link "musicviz://focus/$q" "$ic $nm")
     done; seen=""
@@ -375,7 +376,7 @@ while :; do
   if [[ $len =~ ^[0-9]+$ ]] && ((len > 0)); then len_key="$p|$title"; len_last=$len
   elif [[ "$p|$title" == "${len_key-}" ]]; then len=$len_last; fi
   case ${p%%.*} in
-    firefox|chrom*|brave*|librewolf|google-chrome*|microsoft-edge*|vivaldi|opera) heard_seeks; keep_pos "$gave"
+    firefox|chrom*|brave*|librewolf|google-chrome*|microsoft-edge*|vivaldi|opera|safari) heard_seeks; keep_pos "$gave"
       [[ $kp_key == "$p|$title" ]] && { [[ ${len_key-} == "$kp_key" ]] && l=$len_last || l=""; printf '%s\n' "$kp_key" "$l" "$kp_ms" "$kp_at" "$kp_st" > "$POS"; } ;;
   esac
 

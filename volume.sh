@@ -11,7 +11,7 @@
 name=${2%%.*}; [[ -n $name ]] || exit 1
 RELAY=${MUSICVIZ_RELAY:-http://127.0.0.1:8974}
 MARK=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz/stream-level-$name
-case $name in firefox|chrom*|brave*|librewolf|google-chrome*|microsoft-edge*|vivaldi|opera) browser=1 ;; *) browser=0 ;; esac
+case $name in firefox|chrom*|brave*|librewolf|google-chrome*|microsoft-edge*|vivaldi|opera|safari) browser=1 ;; *) browser=0 ;; esac
 streams() {   # "<index> <percent> <muted> <corked>" per stream of this app, playing ones first
   pactl -f json list sink-inputs 2>/dev/null | python3 -Ic '
 import json, sys
@@ -30,6 +30,7 @@ case $1 in
     if ((browser)); then
       list=$(streams); src=page; out=$(page vol "$3")
       [[ -n $out ]] || { src=stream; out=$(awk 'NF {print $2, $3; exit}' <<<"$list"); }
+      [[ $src == stream && $OSTYPE == darwin* ]] && exit      # (that can't be changed there)
       # Playing without any audible stream: tab muted, muted in the mixer...
       if ! grep -qE '^[0-9]+ [0-9]+ 0 0$' <<<"$list" && [[ $(playerctl -p "$2" status 2>/dev/null) == Playing ]]; then
         read -r pct muted <<<"${out:-0 0}"; [[ $muted == 1 ]] || out="$pct 2"
@@ -39,7 +40,7 @@ case $1 in
       pct=$(mpris_vol "$2"); read -r _ level muted _ < <(streams)
       [[ $name == elisa && $pct == 99 ]] && pct=100   # Elisa reads its full volume back as 99%
       if [[ -n $pct ]]; then echo "$pct ${muted:-0} app"
-      elif [[ -n $level ]]; then echo "$level $muted stream"; fi
+      elif [[ -n $level && $OSTYPE != darwin* ]]; then echo "$level $muted stream"; fi
     fi ;;
   set)
     [[ $3 =~ ^[0-9]{1,3}$ ]] && (( 10#$3 <= 100 )) || exit 1

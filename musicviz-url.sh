@@ -86,13 +86,13 @@ case $action in
         [[ $(curl -fs --max-time 0.5 "http://127.0.0.1:8974/alive?ch=sc") == 1 ]] && exec "$D/focus-app.sh" firefox soundcloud
         mvc=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz; touch "$mvc/sc-load"
         sc=$(sed -n 4p "$mvc/sc-last" 2>/dev/null); [[ $sc == https://soundcloud.com/* ]] || sc=https://soundcloud.com/discover
-        setsid -f firefox --new-tab "$sc" >/dev/null 2>&1; sleep 0.8; exec "$D/focus-app.sh" firefox ;;
+        setsid -f firefox --new-tab "$sc" >/dev/null 2>&1; [[ $OSTYPE == darwin* ]] && exit; sleep 0.8; exec "$D/focus-app.sh" firefox ;;
       elisa)      pgrep -x elisa >/dev/null || { setsid -f elisa >/dev/null 2>&1; sleep 0.8; }
                   exec "$D/focus-app.sh" elisa ;;
       firefox)    pgrep -x firefox >/dev/null || { setsid -f firefox >/dev/null 2>&1; sleep 0.8; }
                   exec "$D/focus-app.sh" firefox ;;
       youtube)    "$D/focus-tab.py" youtube && exit
-                  setsid -f firefox --new-tab https://www.youtube.com/ >/dev/null 2>&1; sleep 0.8; exec "$D/focus-app.sh" firefox ;;
+                  setsid -f firefox --new-tab https://www.youtube.com/ >/dev/null 2>&1; [[ $OSTYPE == darwin* ]] && exit; sleep 0.8; exec "$D/focus-app.sh" firefox ;;
     esac ;;
   reveal) # local file -> show it in Dolphin; folder (trailing /) -> open it
     path=$(param path)
@@ -102,6 +102,7 @@ case $action in
   open)
     target=$(param url)
     [[ $target =~ ^https://[A-Za-z0-9.-]+/ ]] || exit 1
+    [[ $OSTYPE == darwin* ]] && exec player-app "$player" "$target"      # (mac/bin)
     case $player in
       firefox*)  setsid -f firefox --new-tab "$target" >/dev/null 2>&1 ;;
       chromium*) setsid -f "$(command -v chromium || echo chromium-browser)" "$target" >/dev/null 2>&1 ;;

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# pactl on macOS: the players as streams (see players.py). macOS has no volume for each app, so those can't be changed.
+[[ $* == "-f json list sink-inputs" ]] && exec cat "${XDG_RUNTIME_DIR:?}/sink-inputs.json"
+exit 1

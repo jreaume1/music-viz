@@ -4,7 +4,7 @@
 #   music-viz --pin <corner>   KDE Plasma: pin it to top-left, top-right, bottom-left or bottom-right
 #   music-viz --unpin          remove that window rule
 #   music-viz --pop            KDE Plasma: pop the running panel out, or put it back
-share=/usr/share/music-viz
+share=${MUSICVIZ_SHARE:-/usr/share/music-viz}
 conf=${XDG_CONFIG_HOME:-$HOME/.config}/music-viz/config
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz
 
@@ -63,7 +63,12 @@ fi
 trap '[[ -n $relay ]] && kill "$relay" 2>/dev/null; [[ -n $MUSICVIZ_POP ]] && python3 -I "$share/pin.py" home' EXIT
 remote=()      # lets the panel's buttons show only one half (a socket of yours alone: not the programs in the window)
 if [[ -n ${XDG_RUNTIME_DIR-} ]]; then remote=(-o allow_remote_control=socket-only --listen-on "unix:$XDG_RUNTIME_DIR/music-viz-kitty-$$"); fi
-kitty "${remote[@]}" --class pinned-music --title "Needle Drop" \
+session=$share/session.conf mac=()
+if [[ $share != /usr/share/music-viz ]]; then      # run from where it was cloned to (macOS)
+  s=$(<"$session"); printf '%s\n' "${s//\/usr\/share\/music-viz/"$share"}" > "$cache/session.conf"; session=$cache/session.conf
+fi
+[[ $OSTYPE == darwin* ]] && mac=(-o macos_quit_when_last_window_closed=yes -o "env=PATH=$PATH")
+kitty "${remote[@]}" "${mac[@]}" --class pinned-music --title "Needle Drop" \
   -o font_family="${c[font]}" -o font_size="${c[font_size]}" \
   -o background="${c[background]}" -o background_opacity="${c[opacity]}" \
   -o remember_window_size=no -o initial_window_width="${c[width]}" -o initial_window_height="${c[height]}" \
@@ -77,4 +82,4 @@ kitty "${remote[@]}" --class pinned-music --title "Needle Drop" \
   -o "mouse_map=shift+left triplepress grabbed no_op" \
   -o window_border_width=0 -o draw_minimal_borders=yes -o active_border_color=none \
   -o inactive_border_color=#202020 -o window_padding_width=6 -o confirm_os_window_close=0 \
-  --session "$share/session.conf"
+  --session "$session"

@@ -105,7 +105,7 @@ def launch(url, wait=False):
 
 def page_volume(url):
     """Sets a web page's volume through the relay: far quicker than the scripts. False if no page takes it."""
-    if not re.match(r"musicviz://vol/(firefox|chrom|brave|librewolf|google-chrome|microsoft-edge|vivaldi|opera)", url): return False
+    if not re.match(r"musicviz://vol/(firefox|chrom|brave|librewolf|google-chrome|microsoft-edge|vivaldi|opera|safari)", url): return False
     q = urllib.parse.urlencode({"host": param(url, "site"), "pct": param(url, "pct")})
     try:
         r = urllib.request.Request(f"{RELAY}/setvol?{q}", headers={"X-Music-Viz": "1"})

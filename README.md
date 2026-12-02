@@ -82,6 +82,10 @@ Now play something and run `music-viz`, or open **Music Viz** from your app menu
 
 That's all you need. The two add-ons below are optional.
 
+## Install on macOS
+
+Experimental, and not tested yet. See [MACOS.md](MACOS.md).
+
 ## Optional add-ons
 
 ### SoundCloud and YouTube

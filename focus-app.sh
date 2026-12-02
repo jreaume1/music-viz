@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # focus-app.sh <class-regex> [caption-hint]  -> raise + focus a window via a KWin script.
 # Prefers a window of that class whose title contains the hint (e.g. the playing tab).
+[[ $OSTYPE == darwin* ]] && exec player-app "$1"      # (mac/bin)
 qd=$(command -v qdbus6 || command -v qdbus-qt6) || exit 0
 cls=$1; hint=$2
 js=$(mktemp --suffix=.js)

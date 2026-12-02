@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# gdbus on macOS: tells what a player does (gdbus monitor --session --dest org.mpris.MediaPlayer2.<player> ..., see players.py).
+while (($# > 1)) && [[ $1 != --dest ]]; do shift; done
+p=${2#org.mpris.MediaPlayer2.}; [[ $p =~ ^[A-Za-z0-9._-]+$ ]] || exit 1
+f=${XDG_RUNTIME_DIR:?}/events/$p; : >> "$f" || exit 1
+exec /usr/bin/tail -n 0 -F "$f"

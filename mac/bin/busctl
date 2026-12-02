@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# busctl on macOS: what the panel asks of MPRIS players (see players.py).
+run=${XDG_RUNTIME_DIR:?}
+[[ $1 == --user ]] && shift
+cmd=$1 p=${2#org.mpris.MediaPlayer2.}
+if [[ $cmd == list ]]; then cd "$run/players" 2>/dev/null && for f in *; do [[ -f $f ]] && echo "org.mpris.MediaPlayer2.$f"; done; exit; fi
+[[ $p =~ ^[A-Za-z0-9._-]+$ && -f $run/players/$p ]] || exit 1
+mapfile -t f < "$run/players/$p"; read -r prev next seek pause play <<<"${f[12]}"
+case $cmd in
+  get-property)
+    for k in "${@:5}"; do case $k in
+      CanGoPrevious) echo "b ${prev:-true}" ;; CanGoNext) echo "b ${next:-true}" ;; CanSeek) echo "b ${seek:-true}" ;;
+      CanPause) echo "b ${pause:-true}" ;; CanPlay) echo "b ${play:-true}" ;;
+      Volume) [[ -n ${f[11]} ]] || exit 1; echo "d ${f[11]}" ;;
+      *) exit 1 ;; esac; done ;;
+  set-property)
+    [[ $5 == Volume && -n ${f[11]} && $7 =~ ^[0-9]+([.][0-9]+)?$ && -p $run/players.ctl ]] || exit 1
+    printf 'volume %s %s\n' "$p" "$7" 1<>"$run/players.ctl" ;;
+  call) [[ $5 == Raise && -p $run/players.ctl ]] || exit 1; printf 'raise %s\n' "$p" 1<>"$run/players.ctl" ;;
+  *) exit 1 ;;
+esac

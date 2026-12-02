@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# playerctl on macOS: reads what players.py says, and passes commands on to it.
+run=${XDG_RUNTIME_DIR:?}
+if [[ $1 == -l ]]; then cd "$run/players" 2>/dev/null && ls; exit; fi
+[[ $1 == -p && $2 =~ ^[A-Za-z0-9._-]+$ && -f $run/players/$2 ]] || exit 1
+p=$2; shift 2; mapfile -t f < "$run/players/$p"; [[ -n ${f[0]} ]] || exit 1
+case $1 in
+  status) printf '%s\n' "${f[0]}" ;;
+  metadata)
+    case $2 in title) i=1 ;; artist) i=2 ;; album) i=3 ;; mpris:artUrl) i=4 ;; xesam:url) i=5 ;; mpris:trackid) i=6 ;; mpris:length) i=7 ;; *) exit 1 ;; esac
+    [[ -n ${f[i]} ]] && printf '%s\n' "${f[i]}" ;;
+  position)
+    if [[ -n ${2-} ]]; then
+      [[ $2 =~ ^[0-9]+([.][0-9]+)?$ && -p $run/players.ctl ]] || exit 1
+      printf 'position %s %s\n' "$p" "$2" 1<>"$run/players.ctl"; exit
+    fi
+    [[ ${f[8]} =~ ^[0-9]+$ ]] || exit 1
+    pos=${f[8]}; [[ ${f[0]} == Playing ]] && pos=$((pos + (${EPOCHREALTIME/[.,]/} - f[9]) * f[10] / 1000))
+    ((${f[7]:-0} > 0 && pos > ${f[7]:-0})) && pos=${f[7]}; ((pos < 0)) && pos=0
+    printf '%d.%06d\n' $((pos / 1000000)) $((pos % 1000000)) ;;
+  play|pause|play-pause|next|previous)
+    [[ -p $run/players.ctl ]] && printf '%s %s\n' "$1" "$p" 1<>"$run/players.ctl" ;;
+  *) exit 1 ;;
+esac

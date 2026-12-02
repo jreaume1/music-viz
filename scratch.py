@@ -4,7 +4,7 @@ in memory (never on disk). Grabbing the record pauses the player and plays that 
 the hand, backwards too; letting go seeks the player to where the record was left.
 Streams: what comes after the grab is unknown, so past that point the latest audio is mirrored.
 Local files: the part after the grab is read from the file."""
-import array, fcntl, json, math, os, re, subprocess, threading, time
+import array, fcntl, json, math, os, re, socket, subprocess, threading, time
 RATE, KEEP = 48000, 90
 SPARE = 20                    # seconds of the song kept to scratch with when there's hardly any audio from before the grab
 LEAST = 1                     # with fewer seconds than that (the panel has just started), ahh goes in front of them
@@ -264,12 +264,17 @@ class Deck:
         return o.tobytes()
 
     def play(self):
-        pa, n = None, 480
+        pa, ours, theirs, n = None, None, subprocess.PIPE, 480
         try:
+            if not hasattr(fcntl, "F_SETPIPE_SZ"):        # macOS: a pipe would hold too much at once, a socket needn't
+                ours, theirs = socket.socketpair()
+                for s in ours, theirs:
+                    for size in socket.SO_SNDBUF, socket.SO_RCVBUF: s.setsockopt(socket.SOL_SOCKET, size, 4096)
             pa = subprocess.Popen(["pacat", "--playback", *FMT, "--latency-msec=25", "--stream-name=scratch",
-                                   f"--volume={min(65536, self.vol * 65536 // 100)}"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                   f"--volume={min(65536, self.vol * 65536 // 100)}"], stdin=theirs, stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL, bufsize=0)
-            fcntl.fcntl(pa.stdin, fcntl.F_SETPIPE_SZ, 4096)
+            if ours: theirs.close(); pa.stdin = ours.makefile("wb", buffering=0); ours.close()      # (closed with the file)
+            else: fcntl.fcntl(pa.stdin, fcntl.F_SETPIPE_SZ, 4096)
         except OSError: pass
         def put(data):
             try: pa.stdin.write(data); return

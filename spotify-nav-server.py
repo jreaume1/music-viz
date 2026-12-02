@@ -12,6 +12,7 @@
   /want?id=     -> like the reply of /page, but waits for a change (pages pass w=0 to /page then)
   /vol?host=    -> "<percent> <muted>" of the page on that host: the playing one, else the last to play
   /at?host=     -> "<position> <length> <video id>" of that page, in ms. Needs an X-Music-Viz header, like /setvol
+  /playing      -> address of the page that's playing, and its browser. Needs the header too
   /setvol?host=&pct=  asks that page to change its volume. Needs an X-Music-Viz header: other
                 websites can't send one here, so only the panel can change the volume
   /focus?host=  asks that page to bring its tab to the front (needs the header too); the reply is its browser,
@@ -107,6 +108,12 @@ def getat(host):
         if p["playing"]: t += int((time.time() - when) * 1000)      # on from when it said so
         return f"{min(t, d)} {d} {v}"
 
+def getplaying():
+    with lock:
+        p = find("")
+        if not p or p["top"]: return ""                # (embedded in another site)
+        return f'https://{p["host"]}/{"watch?v=" + p["at"][2] if p["at"] else ""}\n{p["focus"]}'
+
 def setvol(host, pct):
     with lock:
         p = find(host) if PCT.fullmatch(pct) else None
@@ -158,6 +165,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if u.path == "/from": return self.reply(getfrom(host) if self.headers.get("X-Music-Viz") else "")
         if u.path == "/focus": return self.reply(focus(host) if self.headers.get("X-Music-Viz") else "")
         if u.path == "/at": return self.reply(getat(host) if self.headers.get("X-Music-Viz") else "")
+        if u.path == "/playing": return self.reply(getplaying() if self.headers.get("X-Music-Viz") else "")
         if u.path == "/setvol":
             return self.reply(setvol(host, q.get("pct", [""])[0]) if self.headers.get("X-Music-Viz") else "")
         if u.path in ("/soundcloud-nav.user.js", "/page-volume.user.js"):

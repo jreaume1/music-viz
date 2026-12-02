@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The own-music button: the Music app.
+exec open -b com.apple.Music

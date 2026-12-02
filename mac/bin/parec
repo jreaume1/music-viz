@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# parec on macOS: records what plays, or one stream of it (helper.m).
+rate=48000 app=""
+for a; do case $a in
+  --rate=*) rate=${a#*=} ;;
+  --monitor-stream=*) read -r app < "${XDG_RUNTIME_DIR:?}/streams/${a#*=}" || exit 1 ;;
+esac; done
+exec "${MUSICVIZ_HELPER:?}" tap "$rate" "$app"

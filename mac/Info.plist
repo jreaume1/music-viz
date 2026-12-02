@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>local.music-viz.helper</string>
+  <key>CFBundleName</key><string>music-viz</string>
+  <key>CFBundleExecutable</key><string>music-viz-helper</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSAudioCaptureUsageDescription</key><string>For the visualizer and for scratching the record. What it hears stays in memory.</string>
+  <key>NSAppleEventsUsageDescription</key><string>To show what Spotify or Music plays, and control it.</string>
+</dict>
+</plist>

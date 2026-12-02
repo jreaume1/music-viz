@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# setsid -f on macOS: starts a program on its own.
+[[ $1 == -f ]] && shift
+"$@" </dev/null >/dev/null 2>&1 &

@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RELAY = os.environ.get("MUSICVIZ_RELAY", "http://127.0.0.1:8974")
 HOSTS = {"spotify": ["open.spotify.com"], "soundcloud": ["soundcloud.com", "www.soundcloud.com"],
          "youtube": ["www.youtube.com", "music.youtube.com"]}
-BROWSER = re.compile(r"(firefox|librewolf|chrom|brave|vivaldi|opera|google-chrome|microsoft-edge)", re.I)
+BROWSER = re.compile(r"(firefox|librewolf|chrom|brave|vivaldi|opera|google-chrome|microsoft-edge|safari)", re.I)
 
 def run(*cmd):
     try: return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
