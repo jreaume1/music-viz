@@ -7,7 +7,7 @@
 ## What it does
 
 - **Follows your music.** Works with MPRIS players such as Spotify, Firefox, Chromium, Elisa and VLC, including SoundCloud and YouTube in the browser.
-- **Spins a record** made from the cover art, and stops it when you pause.
+- **Spins a record** made from the cover art, and stops it when you pause. When the browser doesn't send a cover, it uses the one from Plasma Browser Integration, SoundCloud's artwork or the YouTube thumbnail.
 - **Scratches like a turntable.** Grab the record and turn it: the song plays at the speed of your hand, forwards or backwards, and carries on from where you let go.
 - **Spins back** like a DJ: the round arrow throws the record back to the start of the song.
 - **Gives you controls:** previous, play/pause, next, a seek bar and a volume slider.
@@ -355,7 +355,7 @@ The relay for the add-ons only accepts connections from your own computer (`127.
 | `volume.sh` | Reads and sets the volume |
 | `scratch.py` | Turntable: keeps recent audio and plays it at the record's speed |
 | `make-record.sh`, `make-volbar.py`, `make-seekbar.py` | Draw the record and the bars |
-| `uploader.sh` | Looks up YouTube and SoundCloud pages and playlist names |
+| `uploader.sh` | Looks up YouTube and SoundCloud pages, playlist names and SoundCloud cover art |
 | `spotify-nav-server.py` | Relay between the panel and the add-ons |
 | `*.user.js`, `musicviz-nav.js` | Browser scripts and Spicetify extension |
 | `cava-loop.sh`, `cava.conf`, `visualizer.py` | Visualizers |
