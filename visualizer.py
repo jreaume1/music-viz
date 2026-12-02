@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The visualizer under the panel. The bar below it has arrows to cycle through them and a button for the menu,
-which Enter opens too. Clicking it (left button back, right button on), scrolling over it and the arrow keys cycle too.
-Space plays or pauses.
+which Enter opens too. Clicking it (left button back, right button on), scrolling over it and Left and Right cycle too;
+Up and Down go from group to group. Space plays or pauses.
 The first is cava. The others are live takes on the visualizers of LSaO (Linear Spectrum and Oscilloscope
 Visualizer) by Aaron F. Bianchi, https://github.com/aaronfbianchi/LSaO-visualizer, drawn with braille dots.
 They were written from its description: none of its code is used."""
@@ -307,14 +307,16 @@ def bar(i):
             f"\x1b[{rows};{b}H{DIM}\uf054\x1b[{rows};{m}H\uf0c9{more}\x1b[0m")
 
 def chosen(wait):
-    """What the mouse asks for within wait seconds: 1 or -1 to cycle, "menu", or 0."""
+    """What the mouse or a key asks for within wait seconds: 1 or -1 to cycle, "up" or "down" (next group, the one
+    before), "menu", or 0."""
     for b, x, y, pressed in events(wait):
         if not pressed: continue
         if b == "enter":
             if state("view") == "player": view("player")      # hidden: it comes back
             return "menu"
-        if b in (65, "right", "up"): return 1      # 65, 64: scrolled down, up
-        if b in (64, "left", "down"): return -1
+        if b in ("up", "down"): return b
+        if b in (65, "right"): return 1      # 65, 64: scrolled down, up
+        if b in (64, "left"): return -1
         if b not in (0, 2): continue
         cols, rows = os.get_terminal_size(1); left, right, m, only, hide = bar_at(cols)
         if y < rows: return -1 if b == 0 else 1      # on the visualizer: left button back, right button on
@@ -325,6 +327,11 @@ def chosen(wait):
         if os.environ.get("KITTY_LISTEN_ON") and hide < cols and abs(x - only) <= 1: view("visualizer")
         elif os.environ.get("KITTY_LISTEN_ON") and hide < cols and abs(x - hide) <= 1: view("player")
     return 0
+
+def regroup(i, key):
+    """The first mode of the group after mode i's ("up"), or of the one before ("down")."""
+    n = next(n for n, (_, a, b) in enumerate(GROUPS) if a <= i < b)
+    return GROUPS[(n + (1 if key == "up" else -1)) % len(GROUPS)][1]
 
 def layout(cols, rows):
     """The menu: (column, row, text, mode or None for a heading)."""
@@ -452,6 +459,7 @@ def main():
             if MODES[i][1]: audio.start(); step = show(i, audio, grad)
             else: audio.stop(); step = cava(i)
             if step == "menu": i = menu(i)
+            elif step in ("up", "down"): i = regroup(i, step)
             else: i = 0 if step is None else (i + step) % len(MODES)
             if step != 0:
                 with open(saved, "w", encoding="utf-8") as f: f.write(MODES[i][0])

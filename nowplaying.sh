@@ -359,7 +359,15 @@ while :; do
   [[ -e $RUN/drag-seek ]] && bar_hold=1 || bar_hold=0
   pos=$(playerctl -p "$p" position 2>/dev/null)
   pos_at=${EPOCHREALTIME/./}; pos_at=${pos_at:0:-3}
-  watch_seeks "$p"; gave=$len
+  watch_seeks "$p"
+  # Firefox doesn't always tell how far a YouTube video is, or how long: then page-volume.user.js can
+  if [[ ! $len =~ ^[1-9][0-9]*$ && $url =~ ^https://((www|m|music)\.youtube\.com)/(watch\?(.*&)?v=|shorts/)([A-Za-z0-9_-]{11}) ]]; then
+    vid=${BASH_REMATCH[5]}; yt_ms=""; yt_len=""; yt_id=""
+    read -r yt_ms yt_len yt_id < <(curl -fs --max-time 0.5 -H 'X-Music-Viz: 1' "http://127.0.0.1:8974/at?host=${BASH_REMATCH[1]}"; echo)
+    if [[ $yt_id == "$vid" && $yt_ms =~ ^[0-9]+$ && $yt_len =~ ^[1-9][0-9]*$ ]]; then
+      len=$((yt_len * 1000)); printf -v pos '%d.%03d' $((yt_ms / 1000)) $((yt_ms % 1000)); pos_at=${EPOCHREALTIME/./}; pos_at=${pos_at:0:-3}; fi
+  fi
+  gave=$len
   # Firefox can briefly report no length (e.g. while a video loads): keep the last one for this track
   if [[ $len =~ ^[0-9]+$ ]] && ((len > 0)); then len_key="$p|$title"; len_last=$len
   elif [[ "$p|$title" == "${len_key-}" ]]; then len=$len_last; fi

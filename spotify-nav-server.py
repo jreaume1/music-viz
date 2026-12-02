@@ -7,9 +7,11 @@
   /alive?ch=sc  -> "1" if the SoundCloud userscript polled in the last 3 s
   /ad?ch=sc     -> "1" while the userscript reports an ad is playing
   Volume of web pages (userscript page-volume.user.js, any site):
-  /page?id=&host=&top=&vol=&muted=&playing=  a page reports in; the reply is "vol:NN" if it should change
+  /page?id=&host=&top=&vol=&muted=&playing=&t=&d=&v=  a page reports in; the reply is "vol:NN" if it should change
+                (t, d, v: YouTube's position and length in ms and the video's id, if it knows them)
   /want?id=     -> like the reply of /page, but waits for a change (pages pass w=0 to /page then)
   /vol?host=    -> "<percent> <muted>" of the page on that host: the playing one, else the last to play
+  /at?host=     -> "<position> <length> <video id>" of that page, in ms. Needs an X-Music-Viz header, like /setvol
   /setvol?host=&pct=  asks that page to change its volume. Needs an X-Music-Viz header: other
                 websites can't send one here, so only the panel can change the volume
   /focus?host=  asks that page to bring its tab to the front (needs the header too); the reply is its browser,
@@ -23,6 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OK = {"": re.compile(r'^/((track|album|artist|playlist)/[A-Za-z0-9]{10,40}|collection/tracks)$'),
       "sc": re.compile(r'^(track|artist|go:/(?!/)[A-Za-z0-9_./:-]{1,200})$')}        # not //: that would be another site
 ID, HOST, PCT = re.compile(r'[a-z0-9]{1,20}'), re.compile(r'[A-Za-z0-9.-]{1,100}'), re.compile(r'100|[0-9]{1,2}')
+MS, VIDEO = re.compile(r'[0-9]{1,9}'), re.compile(r'[A-Za-z0-9_-]{11}')
 FROM = re.compile(r'/[A-Za-z0-9_-]{1,80}/sets/[A-Za-z0-9_-]{1,120}(/s-[A-Za-z0-9]{1,40})?|/discover/sets/[A-Za-z0-9_:.-]{1,120}|[A-Za-z0-9_-]{2,64}')
 PLAYLIST = re.compile(r'/(playlist/[A-Za-z0-9]{10,40}|collection/tracks)')
 SPOTIFY = 'https://xpui.app.spotify.com'        # browsers set Origin themselves: no website can pretend to be it
@@ -66,6 +69,7 @@ def report(q, agent=""):
         can = one("f") == "1" and re.search(r"Firefox|Chrome", agent)
         p["focus"] = {"Firefox": "firefox", "Chrome": "chrom"}[can.group()] if can else ""
         p.update(host=host, top=one("top"), seen=now, playing=one("playing") == "1")
+        p["at"] = (int(one("t")), int(one("d")), one("v"), now) if MS.fullmatch(one("t")) and MS.fullmatch(one("d")) and VIDEO.fullmatch(one("v")) else None
         if now > p["hold"]: p.update(vol=int(vol), muted=int(one("muted") == "1"))
         return "" if one("w") == "0" else take(p)
 
@@ -94,6 +98,14 @@ def getvol(host):
     with lock:
         p = find(host)
         return f'{p["vol"]} {p["muted"]}' if p else ""
+
+def getat(host):
+    with lock:
+        p = find(host)
+        if not p or not p["at"]: return ""
+        t, d, v, when = p["at"]
+        if p["playing"]: t += int((time.time() - when) * 1000)      # on from when it said so
+        return f"{min(t, d)} {d} {v}"
 
 def setvol(host, pct):
     with lock:
@@ -145,6 +157,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.reply("")
         if u.path == "/from": return self.reply(getfrom(host) if self.headers.get("X-Music-Viz") else "")
         if u.path == "/focus": return self.reply(focus(host) if self.headers.get("X-Music-Viz") else "")
+        if u.path == "/at": return self.reply(getat(host) if self.headers.get("X-Music-Viz") else "")
         if u.path == "/setvol":
             return self.reply(setvol(host, q.get("pct", [""])[0]) if self.headers.get("X-Music-Viz") else "")
         if u.path in ("/soundcloud-nav.user.js", "/page-volume.user.js"):

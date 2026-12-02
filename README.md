@@ -85,7 +85,7 @@ That's all you need. The two add-ons below are optional.
 
 ### SoundCloud and YouTube
 
-These browser scripts let the panel control the volume on YouTube, YouTube Music and SoundCloud pages, show the [playlist](#playlists) you're playing from, and [switch to their tabs](#switching-to-open-tabs). On SoundCloud, they also open track, artist and album pages without stopping the music.
+These browser scripts let the panel control the volume on YouTube, YouTube Music and SoundCloud pages, show the [playlist](#playlists) you're playing from, and [switch to their tabs](#switching-to-open-tabs). From version 1.5 on, Page volume and playlists also tells how far a YouTube video is, for when Firefox doesn't. On SoundCloud, they also open track, artist and album pages without stopping the music.
 
 1. Install Violentmonkey for [Firefox](https://addons.mozilla.org/firefox/addon/violentmonkey/) or [another browser](https://violentmonkey.github.io/get-it/).
 2. Start `music-viz` and leave it running. It serves the scripts from your own computer.
@@ -258,8 +258,8 @@ With the keyboard, click the panel first so it has the focus:
 
 | Keys | Player or visualizer | Menu |
 |---|---|---|
-| Right, Up | Next visualizer | Move |
-| Left, Down | The one before | Move |
+| Right, Left | Next visualizer, the one before | Move |
+| Up, Down | Next group (Spectrum, Waveform, Oscilloscope, Plots), the one before | Move |
 | Enter | Open the menu | Pick |
 | Space | Play or pause | Play or pause |
 | Escape | | Close |

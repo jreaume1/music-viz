@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         music-viz: page volume
 // @namespace    music-viz.local
-// @version      1.4
-// @description  Lets the pinned music panel show and change the volume of the YouTube and SoundCloud players, show the playlist they play from and switch to their tab. Idle until something plays; only talks to this computer.
+// @version      1.5
+// @description  Lets the pinned music panel show and change the volume of the YouTube and SoundCloud players, show the playlist they play from, switch to their tab and show how far a YouTube video is. Idle until something plays; only talks to this computer.
 // @match        https://www.youtube.com/*
 // @match        https://music.youtube.com/*
 // @match        https://soundcloud.com/*
@@ -83,6 +83,13 @@
     }
     return ['', ''];
   }
+  // how far the video is (Firefox doesn't always tell): [seconds, length, video id]
+  function time() {
+    if (!/(^|\.)youtube\.com$/.test(here) || $('.ad-showing')) return null;
+    const p = $('#movie_player'), w = p && (p.wrappedJSObject || p), el = p && p.querySelector('video');
+    const v = w && w.getVideoData && w.getVideoData().video_id;
+    return el && v && isFinite(el.duration) && el.duration > 0 ? [el.currentTime, el.duration, v] : null;
+  }
   let told = '', toldAt = 0;
   function tell() {                                  // on its own, so that it can't get in the way of the volume
     let f = ['', '']; try { f = playlist(); } catch (e) {}
@@ -104,9 +111,11 @@
     try { c = control(); if (c) { [v, muted] = c.get(); playing = media.some(on) || scPlaying(); } } catch (e) { c = null; }
     if (!c || !isFinite(v)) return void setTimeout(poll, 1000);
     v = Math.max(0, Math.min(100, Math.round(v)));
+    let t = null; try { t = time(); } catch (e) {}
+    const at = t ? `&t=${Math.round(t[0] * 1000)}&d=${Math.round(t[1] * 1000)}&v=${encodeURIComponent(t[2])}` : '';
     GM_xmlhttpRequest({
       method: 'GET', timeout: 2000,
-      url: `http://127.0.0.1:8974/page?id=${id}&host=${here}&top=${top}&vol=${v}&muted=${muted ? 1 : 0}&playing=${playing ? 1 : 0}&f=1&w=0`,
+      url: `http://127.0.0.1:8974/page?id=${id}&host=${here}&top=${top}&vol=${v}&muted=${muted ? 1 : 0}&playing=${playing ? 1 : 0}&f=1&w=0${at}`,
       onload: () => { if (!listening) { listening = true; listen(); } if (window === window.top) tell(); setTimeout(poll, playing ? 400 : 1000); },
       onerror: () => setTimeout(poll, 5000),
       ontimeout: () => setTimeout(poll, 5000),
