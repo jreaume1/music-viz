@@ -31,7 +31,7 @@ Play something, then run:
 music-viz
 ```
 
-Close the window to stop it. The settings are the same as on Linux: copy `config.example` to `~/.config/music-viz/config`.
+You can close Terminal after that: the panel stays. Close its window to stop it. The settings are the same as on Linux: copy `config.example` to `~/.config/music-viz/config`.
 
 ## Permissions
 
@@ -54,6 +54,7 @@ If the first one never shows up, or the visualizer stays flat: open **System Set
 
 ## Not on macOS
 
+- Scrolling over the visualizer to change it, which a trackpad does too easily. Use the menu, the arrows or the keys, or click the visualizer.
 - Pinning, popping out and opening apps over the fullscreen panel (these are for KDE Plasma).
 - A volume slider for apps that don't have one macOS can set, and for browsers without the scripts.
 - Local files' own tags and folders.
@@ -67,7 +68,7 @@ Play a song, then run this and send what it prints. Look through it first: it sh
 music-viz --check
 ```
 
-For a problem with the window itself, the last lines of `mouse.log`, `visualizer.log` and `players.log` in `~/.cache/music-viz` help too.
+For a problem with the window itself, the last lines of `music-viz.log`, `mouse.log`, `visualizer.log` and `players.log` in `~/.cache/music-viz` help too.
 
 ## Update
 

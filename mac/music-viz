@@ -17,6 +17,19 @@ LC_NUMERIC=C; unset LC_ALL
 export MUSICVIZ_BREW MUSICVIZ_SHARE MUSICVIZ_HELPER XDG_RUNTIME_DIR PATH LANG LC_NUMERIC
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR" || exit 1
 
+# The panel runs on its own, so that it stays when the terminal closes
+if [ "${1-}" != --check ] && [ -z "${MUSICVIZ_DETACHED-}" ]; then
+  log=$cache/music-viz.log
+  pid=$(MUSICVIZ_DETACHED=1 python3 -Ic 'import os, sys
+pid = os.fork()
+if pid: print(pid); sys.exit()
+os.setsid(); f = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); os.dup2(f, 1); os.dup2(f, 2)
+os.execv("/bin/sh", ["sh"] + sys.argv[2:])' "$log" "$mac/music-viz" "$@" </dev/null) || exit 1
+  sleep 2; kill -0 "$pid" 2>/dev/null && exit
+  echo "music-viz: it stopped right away:" >&2; tail -5 "$log" >&2; exit 1
+fi
+unset MUSICVIZ_DETACHED
+
 python3 -I "$mac/players.py" 2>>"$cache/players.log" & players=$!
 trap 'kill $players 2>/dev/null' EXIT
 trap 'exit 1' HUP INT TERM

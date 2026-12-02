@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The visualizer under the panel. The bar below it has arrows to cycle through them and a button for the menu,
-which Enter opens too. Clicking it (left button back, right button on), scrolling over it and Left and Right cycle too;
+which Enter opens too. Clicking it (left button back, right button on), scrolling over it (not on macOS) and Left and Right cycle too;
 Up and Down go from group to group. Space plays or pauses.
 The first is cava. The others are live takes on the visualizers of LSaO (Linear Spectrum and Oscilloscope
 Visualizer) by Aaron F. Bianchi, https://github.com/aaronfbianchi/LSaO-visualizer, drawn with braille dots.
@@ -20,6 +20,7 @@ KEY = re.compile(rb"\x1b[\[O]([ABCD])")
 KEYS = {b"A": "up", b"B": "down", b"C": "right", b"D": "left"}
 RUNDIR = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
 OPENER = os.path.join(os.path.dirname(os.path.realpath(__file__)), "musicviz-url.sh")
+SCROLLS = sys.platform != "darwin"  # whether scrolling cycles: a trackpad does it too easily, and looks the same as a wheel
 INPUTS = [0]                       # and the socket where panel-mouse.py passes on keys
 SOCKET = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "music-viz-visualizer.sock")
 BIT = ((1, 8), (2, 16), (4, 32), (64, 128))                # braille: value of the dot in row y, column x of a cell
@@ -315,8 +316,8 @@ def chosen(wait):
             if state("view") == "player": view("player")      # hidden: it comes back
             return "menu"
         if b in ("up", "down"): return b
-        if b in (65, "right"): return 1      # 65, 64: scrolled down, up
-        if b in (64, "left"): return -1
+        if b == "right" or b == 65 and SCROLLS: return 1      # 65, 64: scrolled down, up
+        if b == "left" or b == 64 and SCROLLS: return -1
         if b not in (0, 2): continue
         cols, rows = os.get_terminal_size(1); left, right, m, only, hide = bar_at(cols)
         if y < rows: return -1 if b == 0 else 1      # on the visualizer: left button back, right button on
@@ -410,10 +411,16 @@ def cava(i):
                 try: data = os.read(a, 65536)
                 except OSError: data = b""
                 if not data: time.sleep(2); return 0         # it ended: start it again
+                end = time.monotonic() + 0.012               # the rest of the frame: macOS passes it on in small pieces
+                while time.monotonic() < end and select.select([a], [], [], 0.003)[0]:
+                    try: more = os.read(a, 65536)
+                    except OSError: break
+                    if not more: break
+                    data += more
                 data = left + data; cut = CUT.search(data)   # never draw the bar inside a sequence
                 left = data[cut.start():] if cut else b""
                 data = data[:cut.start()] if cut else data
-            if data: sys.stdout.buffer.write(data); sys.stdout.buffer.flush()
+            if data: sys.stdout.buffer.write(b"\x1b[?2026h" + data + b"\x1b[?2026l"); sys.stdout.buffer.flush()      # shown all at once
             if b"J" in data or b"?1049" in data or time.monotonic() - drawn > 1:      # cleared, or once a second
                 if not left: write("\x1b7" + bar(i) + "\x1b8"); drawn = time.monotonic()
     finally:

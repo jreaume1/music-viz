@@ -99,7 +99,7 @@ You need [Homebrew](https://brew.sh), which also installs Apple's command line t
 
    The script installs what the panel uses with Homebrew, including kitty and the font, and builds a small helper for sound. Keep the folder: the panel runs from it. Its path can't have spaces in it.
 
-2. Play something and run `music-viz`. Close the window to stop it.
+2. Play something and run `music-viz`. You can close Terminal after that. Close the panel's window to stop it.
 
 3. Allow what macOS asks for the first time: **music-viz** to record your Mac's audio (for the visualizer and scratching), and **Terminal** to control Spotify, Music or your browser (to see what plays and control it).
 
@@ -260,7 +260,7 @@ On Plasma, the icon at the top right of the panel keeps it in view. It works whe
 | Previous, play/pause, next | Click to control playback | | |
 | Icon at the top right (Plasma) | Click to [pop the panel out](#pop-it-out) or put it back | | |
 | Cross at the top right (while pinned) | Click to close the panel | | |
-| Visualizer | Left click for the one before, right click for the next one | The next one or the one before | |
+| Visualizer | Left click for the one before, right click for the next one | The next one or the one before (not on macOS) | |
 | Arrows and menu button under the visualizer | Click to cycle or open the menu | | |
 | Corners under the visualizer | Click to show only the visualizer, or both again | | |
 | Crossed-out eye under the visualizer | Click to hide the visualizer | | |
