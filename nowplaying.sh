@@ -321,6 +321,15 @@ while :; do
   artist=$(playerctl -p "$p" metadata artist 2>/dev/null)
   album=$(playerctl -p "$p" metadata album 2>/dev/null)
   art=$(playerctl -p "$p" metadata mpris:artUrl 2>/dev/null)
+  # Elisa sends the cover itself as a data: URI (often far too long to pass to make-record.sh): save it as a file
+  if [[ $art == data:*\;base64,* ]]; then
+    dk=$CACHE/data/$(printf '%s' "$art" | md5sum | cut -c1-16)
+    if [[ ! -s $dk ]]; then
+      mkdir -p "$CACHE/data"
+      if base64 -di <<<"${art#*,}" > "$dk.tmp" 2>/dev/null && [[ -s $dk.tmp ]]; then mv "$dk.tmp" "$dk"; else rm -f "$dk.tmp"; fi
+    fi
+    [[ -s $dk ]] && art="file://$dk" || art=""      # (if not, the file's embedded cover, below)
+  fi
   url=$(playerctl -p "$p" metadata xesam:url 2>/dev/null)
   # browsers sometimes report the tab's page title instead of the track metadata:
   #   "Stream <title> by <artist> | Listen online for free on SoundCloud", "<title> - YouTube"

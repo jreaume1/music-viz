@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Runs music-viz from this source folder instead of /usr/share/music-viz.
+# Takes the same options as music-viz (--pin, --unpin, --pop).
+src=$(dirname "$(readlink -f "$0")")
+
+if curl -fs --max-time 0.5 http://127.0.0.1:8974/alive >/dev/null; then
+  echo "music-viz-dev: a relay is already running on 127.0.0.1:8974 (probably the installed panel)." >&2
+  echo "music-viz-dev: close it first, or the add-ons will talk to that one instead of this source." >&2
+fi
+
+tmp=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/music-viz-dev.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+sed "s|/usr/share/music-viz|$src|g" "$src/session.conf" > "$tmp/session.conf"
+sed -e "s|^share=.*|share=\"$src\"|" \
+    -e "s|\"\$share/session.conf\"|\"$tmp/session.conf\"|" \
+    "$src/music-viz" > "$tmp/music-viz"
+bash "$tmp/music-viz" "$@"
