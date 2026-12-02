@@ -6,6 +6,7 @@ Streams: what comes after the grab is unknown, so past that point the latest aud
 Local files: the part after the grab is read from the file."""
 import array, fcntl, json, math, os, re, subprocess, threading, time
 RATE, KEEP = 48000, 90
+SPARE = 20                    # seconds of the song kept to scratch with when there's hardly any audio from before the grab
 TURN = 1.8                    # seconds of music per turn: 33 1/3 rpm
 FRAME = 4                     # bytes per stereo sample pair (s16)
 TAU, TOP = 0.03, 12.0         # how closely the sound follows the hand (s), fastest speed
@@ -54,6 +55,7 @@ class Deck:
     def __init__(self, run):
         self.run, self.lock = run, threading.RLock()
         self.hist, self.zeros = bytearray(), 0        # audio heard so far, newest last; silence not yet added
+        self.spare, self.filler = b"", 0              # see forget; how much of it is in front of the audio in the hand
         self.key, self.pos, self.at, self.rec, self.level = None, 0.0, 0.0, None, 100
         self.held = self.busy = False                 # record in hand; player not back yet
         self.on, self.sound, self.looked = None, 0.0, 0.0      # index of the stream listened to, its last sound; last look at them all
@@ -84,12 +86,12 @@ class Deck:
             except ValueError: pos = None
             t = time.monotonic(); key = (n[0], n[4])
             if key != self.key:
-                with self.lock: self.hist.clear(); self.zeros = 0
+                with self.lock: self.hist.clear(); self.zeros = 0; self.spare = b""
                 if self.key and self.key[0] != key[0]: self.stop()
                 self.key, self.pos, self.at = key, pos or 0.0, t
             elif pos is not None and t > self.quiet:
                 if abs(pos - self.pos) > 3 and (pos < self.pos - 3 or pos - self.pos > t - self.at + 3):    # seeked elsewhere
-                    with self.lock: self.hist.clear(); self.zeros = 0
+                    with self.lock: self.forget(); self.zeros = 0
                 if pos != self.pos: self.pos, self.at = pos, t
             if not self.rec or self.rec.poll() is not None or t - self.looked > 2: self.follow(n[0], n[4], t)
 
@@ -103,8 +105,13 @@ class Deck:
         if alive and not live and heard and not found[0][2]: return      # just paused for a moment
         s = found[(ids.index(self.on) + 1) % len(ids)] if live else found[0]
         if alive:                                     # what was heard is of another tab
-            with self.lock: self.hist.clear(); self.zeros = 0
+            with self.lock: self.hist.clear(); self.zeros = 0; self.spare = b""
         self.stop(); self.start(s)
+
+    def forget(self, size=0):
+        """Drops what was heard after that many bytes: the song goes on from elsewhere. It's kept as something to scratch with."""
+        if len(self.hist) >= len(self.spare): self.spare = bytes(self.hist[-SPARE * RATE * FRAME:])
+        del self.hist[size:]
 
     def start(self, s):
         self.on, self.level, _ = s; self.sound = time.monotonic()
@@ -180,7 +187,8 @@ class Deck:
         if self.busy or not n: return False
         with self.lock:
             self.busy = self.held = True
-            self.snap = array.array("h", bytes(self.hist))
+            lack = SPARE * RATE * FRAME - len(self.hist); fill = self.spare[-lack:] if lack > 0 else b""
+            self.snap = array.array("h", fill + bytes(self.hist)); self.filler = len(fill) // FRAME
         # (asks: what nowplaying.sh says is up to a second old)
         self.player, self.playing, self.length = n[0], (out("playerctl", "-p", n[0], "status") or n[1]) == "Playing", length
         if time.monotonic() - self.resumed < 2 and n[0] == self.told: self.playing = True      # it's still getting going
@@ -274,9 +282,9 @@ class Deck:
         end = self.x + (run if spin else 0)
         pos = max(0.0, self.pos0 + (end - self.edge) / RATE)
         with self.lock:                                       # keep what was heard up to here
-            size = int(end) * FRAME
-            if 0 < size <= len(self.hist): del self.hist[size:]
-            elif abs(end - self.edge) > RATE // 20: self.hist.clear()
+            size = (int(end) - self.filler) * FRAME
+            if 0 < size <= len(self.hist): self.forget(size)
+            elif abs(end - self.edge) > RATE // 20: self.forget()
         self.pos, self.at = pos, time.monotonic(); self.quiet = self.at + 4
         moved = abs(end - self.edge) > RATE // 20
         def back():
