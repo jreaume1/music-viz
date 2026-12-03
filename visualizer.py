@@ -283,9 +283,9 @@ def events(wait):
 
 def bar_at(cols):
     """Columns of the bar's left arrow, right arrow and the name between them (its first; clicking it opens the
-    menu), and of the buttons for only this and to hide it."""
+    menu), and of the button for only this (the panel's top icon hides it)."""
     a = max(1, (cols - NAME - 6) // 2 + 1)
-    return a, a + NAME + 5, a + 3, a + NAME + 9, a + NAME + 13
+    return a, a + NAME + 5, a + 3, a + NAME + 9
 
 def state(name):
     """The first line of a file nowplaying.sh or musicviz-url.sh keeps."""
@@ -304,9 +304,9 @@ def ask(what):
 
 def bar(i):
     """The bar in the last row, for mode i."""
-    cols, rows = os.get_terminal_size(1); a, b, m, o, h = bar_at(cols)
+    cols, rows = os.get_terminal_size(1); a, b, m, o = bar_at(cols)
     only = chr(0xf066 if state("view") == "visualizer" else 0xf065)
-    more = f"\x1b[{rows};{o}H{DIM}{only}\x1b[{rows};{h}H\uf070" if os.environ.get("KITTY_LISTEN_ON") and h < cols else ""
+    more = f"\x1b[{rows};{o}H{DIM}{only}" if os.environ.get("KITTY_LISTEN_ON") and o < cols else ""
     return (f"\x1b[{rows};1H\x1b[0m\x1b[K{DIM}\x1b[{rows};{a}H\uf053  {MAIN}{MODES[i][0]:^{NAME}}"
             f"\x1b[{rows};{b}H{DIM}\uf054{more}\x1b[0m")
 
@@ -322,7 +322,7 @@ def chosen(wait):
         if b == "right" or b == 65 and SCROLLS: return 1      # 65, 64: scrolled down, up
         if b == "left" or b == 64 and SCROLLS: return -1
         if b not in (0, 2): continue
-        cols, rows = os.get_terminal_size(1); left, right, m, only, hide = bar_at(cols)
+        cols, rows = os.get_terminal_size(1); left, right, m, only = bar_at(cols)
         if y < rows:                                  # on the visualizer: left button back, right button on
             if SCROLLS: return -1 if b == 0 else 1
             continue
@@ -330,8 +330,7 @@ def chosen(wait):
         if abs(x - left) <= 1: return -1
         if abs(x - right) <= 1: return 1
         if m <= x < m + NAME: return "menu"           # the name: the menu
-        if os.environ.get("KITTY_LISTEN_ON") and hide < cols and abs(x - only) <= 1: view("visualizer")
-        elif os.environ.get("KITTY_LISTEN_ON") and hide < cols and abs(x - hide) <= 1: view("player")
+        if os.environ.get("KITTY_LISTEN_ON") and only < cols and abs(x - only) <= 1: view("visualizer")
     return 0
 
 def regroup(i, key):

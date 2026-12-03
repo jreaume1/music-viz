@@ -245,7 +245,7 @@ With nothing playing, the empty record can be scratched too, just for fun. It pl
 
 ## Visualizers
 
-The bar under the visualizer has arrows to cycle, and clicking the name between them opens the menu, which lists them all. Right click or Escape closes it. The two buttons after the arrows show only the visualizer, or hide it. The panel starts with both, and remembers your choice.
+The bar under the visualizer has arrows to cycle, and clicking the name between them opens the menu, which lists them all. Right click or Escape closes it. The button after the arrows shows only the visualizer; the chart icon at the top right of the panel hides it. The panel starts with both, and remembers your choice.
 
 With the keyboard, click the panel first so it has the focus:
 
