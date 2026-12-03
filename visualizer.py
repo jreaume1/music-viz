@@ -341,7 +341,7 @@ def events(wait):
             try: data = i.recv(256)
             except OSError: continue
         if MOUSE.search(data): w, h = cellsize()
-        out += [(int(b), int(px) // w + 1, int(py) // h + 1, k == b"M") for b, px, py, k in MOUSE.findall(data)]
+        out += [(int(b), int(int(px) // w) + 1, int(int(py) // h) + 1, k == b"M") for b, px, py, k in MOUSE.findall(data)]
         out += [(KEYS[k], 0, 0, True) for k in KEY.findall(data)]
         if data in (b"\r", b"\n"): out.append(("enter", 0, 0, True))
         if data == b" ": pause()
@@ -351,7 +351,7 @@ def events(wait):
 def cellsize():
     """Pixels across and down a cell: the mouse is reported in pixels."""
     rows, cols, w, h = struct.unpack("HHHH", fcntl.ioctl(1, termios.TIOCGWINSZ, b"\0" * 8))
-    return (w // cols or 10, h // rows or 20) if cols and rows else (10, 20)
+    return (w / cols, h / rows) if w and h and cols and rows else (10.0, 20.0)      # (as panel-mouse.py)
 
 HOVER = [None, None]                                   # what the mouse is on, and what the bar was drawn with
 SHAPE = [""]
