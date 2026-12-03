@@ -126,7 +126,9 @@ case $action in
   settings)   # the gear at the top right: the config in an editor, in a tab of the panel's window
     exec "$D/settings.sh" ;;
   help)   # the hint under the track: the page about the browser script, in the browser that plays, to install it there; Spotify: about its extension
-    if [[ $(param page) == spotify ]]; then in_player http://127.0.0.1:8974/help/spotify; exit 0; fi      # (the default browser)
+    if [[ $(param page) == spotify ]]; then      # (in the default browser: Spotify isn't one)
+      page=http://127.0.0.1:8974/help/spotify
+      if [[ $OSTYPE == darwin* ]]; then open "$page"; else setsid -f xdg-open "$page" >/dev/null 2>&1; fi; exit 0; fi
     in_player http://127.0.0.1:8974/help
     sleep 0.6; [[ -n $cls ]] && exec "$D/focus-app.sh" "$cls" ;;
   open)
