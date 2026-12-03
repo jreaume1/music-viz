@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""The visualizer under the panel. The bar below it has arrows to cycle through them, and the name between them
-opens the menu, which Enter opens too. Clicking the visualizer (left button back, right button on) and scrolling
-over it (neither on macOS), and Left and Right cycle too;
+"""The visualizer under the panel. The bar below it has arrows to cycle through them, the name between them opens
+the menu, which Enter opens too, and a button opens the themes. Left and Right cycle too;
 Up and Down go from group to group. Space plays or pauses.
 The first is cava. The others are live takes on the visualizers of LSaO (Linear Spectrum and Oscilloscope
 Visualizer) by Aaron F. Bianchi, https://github.com/aaronfbianchi/LSaO-visualizer, drawn with braille dots.
@@ -13,16 +12,19 @@ CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.
 CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
 CAVA = os.environ.get("MUSICVIZ_CAVA", "")                 # cava's config; "" = its own
 MOUSE = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
-FRAME = b"\x1b[39;49m\x1b(B\x1b[m"                       # how ncurses ends each of cava's frames
 # the end of some output when it's cut off inside an escape sequence or a character
 CUT = re.compile(rb"(?:\x1b(?:\[[0-?]*[ -/]*|[()*+]|\][^\x07\x1b]*\x1b?)?|[\xc2-\xdf]|[\xe0-\xef][\x80-\xbf]?|[\xf0-\xf4][\x80-\xbf]{0,2})$")
 DIM, MAIN = (f"\x1b[38;2;{os.environ.get(k) or v}m" for k, v in (("MUSICVIZ_DIM", "120;120;140"), ("MUSICVIZ_MAIN", "255;94;241")))
+COLORS = os.path.join(CACHE, "colors")                    # music-viz writes it again when a theme is picked
+HERE = os.path.dirname(os.path.realpath(__file__))
+THEMES = [os.path.join(CONFIG, "music-viz", "themes"), os.path.join(HERE, "themes")]     # yours first
+GRAD = []                          # the bar colors, bottom to top
 NAME = 27                          # width of the name in the bar
 KEY = re.compile(rb"\x1b[\[O]([ABCD])")
 KEYS = {b"A": "up", b"B": "down", b"C": "right", b"D": "left"}
 RUNDIR = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
-OPENER = os.path.join(os.path.dirname(os.path.realpath(__file__)), "musicviz-url.sh")
-SCROLLS = sys.platform != "darwin"  # whether scrolling over it or clicking it cycles: a trackpad does both too easily (a scroll looks the same as a wheel)
+OPENER = os.path.join(HERE, "musicviz-url.sh")
+FRAME = b"\x1b[39;49m\x1b(B\x1b[m"                       # how ncurses ends each of cava's frames
 INPUTS = [0]                       # and the socket where panel-mouse.py passes on keys
 SOCKET = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "music-viz-visualizer.sock")
 BIT = ((1, 8), (2, 16), (4, 32), (64, 128))                # braille: value of the dot in row y, column x of a cell
@@ -250,6 +252,52 @@ def color(grad, r, rows):
     at = (rows - 1 - r) / max(1, rows - 1) * (len(grad) - 1); i = min(int(at), len(grad) - 1); j = min(i + 1, len(grad) - 1)
     return "\x1b[38;2;%d;%d;%dm" % tuple(round(x + (y - x) * (at - i)) for x, y in zip(grad[i], grad[j]))
 
+def setting(path):
+    """A settings file (music-viz's colors, or a theme) as a dict."""
+    try:
+        with open(path, encoding="utf-8") as f: lines = f.read().splitlines()
+    except (OSError, UnicodeDecodeError): return {}
+    return {k.strip(): v.strip() for k, _, v in (l.partition("=") for l in lines if "=" in l and not l.lstrip().startswith("#"))}
+
+seen = [None]
+def retheme():
+    """Takes on the colors of a theme picked while the panel runs. True if they changed since the last time."""
+    global DIM, MAIN
+    try: at = os.stat(COLORS).st_mtime_ns
+    except OSError: return False
+    if at == seen[0]: return False
+    first, seen[0] = seen[0] is None, at; new = setting(COLORS)
+    DIM, MAIN = (f"\x1b[38;2;{new.get(k) or v}m" for k, v in (("MUSICVIZ_DIM", "120;120;140"), ("MUSICVIZ_MAIN", "255;94;241")))
+    GRAD[:] = colors()
+    return not first
+
+def themes():
+    """The themes: [(name, description, colors)], yours replacing built-in ones of the same name."""
+    found = {}
+    for d in reversed(THEMES):
+        try: names = sorted(f for f in os.listdir(d) if f.endswith(".theme"))
+        except OSError: continue
+        for f in names:
+            path = os.path.join(d, f)
+            try:
+                with open(path, encoding="utf-8") as h: first = h.readline().strip()
+            except (OSError, UnicodeDecodeError): continue
+            desc = first.lstrip("#").strip() if first.startswith("#") else ""
+            found[f[:-6]] = (desc.split(": ", 1)[-1], setting(path))
+    return [(n, *found[n]) for n in sorted(found)]
+
+def swatch(t):
+    """A theme's colors, as a little panel: its background, title and artist colors, then its bars rising."""
+    hexes = lambda v: re.findall(r"#([0-9A-Fa-f]{6})", v or "")
+    rgb = lambda h: ";".join(str(int(h[i:i + 2], 16)) for i in (0, 2, 4))
+    bg = (hexes(t.get("background")) or ["202020"])[0]
+    main, accent = ((hexes(t.get(k)) or [v])[0] for k, v in (("main_color", "ff5ef1"), ("accent_color", "5ef1ff")))
+    bars = hexes(t.get("bar_colors")) or ["5ef1ff", "5ea1ff", "8a6bff", "bd5eff", "ff5ef1", "ff5e8a"]
+    out = f"\x1b[48;2;{rgb(bg)}m \x1b[38;2;{rgb(main)}m\u2588\x1b[38;2;{rgb(accent)}m\u2588 "
+    out += "".join(f"\x1b[38;2;{rgb(h)}m{c}" for h, c in zip(bars, "\u2582\u2583\u2584\u2585\u2586\u2587"))
+    return out + " \x1b[0m"
+SWATCH = 11                        # its width
+
 def write(text): sys.stdout.buffer.write(text.encode()); sys.stdout.buffer.flush()
 
 def ready():
@@ -283,9 +331,9 @@ def events(wait):
 
 def bar_at(cols):
     """Columns of the bar's left arrow, right arrow and the name between them (its first; clicking it opens the
-    menu), and of the button for only this (the panel's top icon hides it)."""
+    menu), of the themes button, and of the one for only this (the panel's top icon hides it)."""
     a = max(1, (cols - NAME - 6) // 2 + 1)
-    return a, a + NAME + 5, a + 3, a + NAME + 9
+    return a, a + NAME + 5, a + 3, a + NAME + 9, a + NAME + 13
 
 def state(name):
     """The first line of a file nowplaying.sh or musicviz-url.sh keeps."""
@@ -304,32 +352,31 @@ def ask(what):
 
 def bar(i):
     """The bar in the last row, for mode i."""
-    cols, rows = os.get_terminal_size(1); a, b, m, o = bar_at(cols)
+    cols, rows = os.get_terminal_size(1); a, b, m, t, o = bar_at(cols)
     only = chr(0xf066 if state("view") == "visualizer" else 0xf065)
-    more = f"\x1b[{rows};{o}H{DIM}{only}" if os.environ.get("KITTY_LISTEN_ON") and o < cols else ""
+    more = f"\x1b[{rows};{t}H{DIM}\uf1fc" if os.environ.get("MUSICVIZ_LAUNCHER") and t < cols else ""
+    more += f"\x1b[{rows};{o}H{DIM}{only}" if os.environ.get("KITTY_LISTEN_ON") and o < cols else ""
     return (f"\x1b[{rows};1H\x1b[0m\x1b[K{DIM}\x1b[{rows};{a}H\uf053  {MAIN}{MODES[i][0]:^{NAME}}"
             f"\x1b[{rows};{b}H{DIM}\uf054{more}\x1b[0m")
 
 def chosen(wait):
     """What the mouse or a key asks for within wait seconds: 1 or -1 to cycle, "up" or "down" (next group, the one
-    before), "menu", or 0."""
+    before), "menu", "themes", or 0."""
     for b, x, y, pressed in events(wait):
         if not pressed: continue
         if b == "enter":
             if state("view") == "player": view("player")      # hidden: it comes back
             return "menu"
         if b in ("up", "down"): return b
-        if b == "right" or b == 65 and SCROLLS: return 1      # 65, 64: scrolled down, up
-        if b == "left" or b == 64 and SCROLLS: return -1
+        if b == "right": return 1            # (not scrolling: a trackpad does that too easily)
+        if b == "left": return -1
         if b not in (0, 2): continue
-        cols, rows = os.get_terminal_size(1); left, right, m, only = bar_at(cols)
-        if y < rows:                                  # on the visualizer: left button back, right button on
-            if SCROLLS: return -1 if b == 0 else 1
-            continue
-        if b != 0: continue
+        cols, rows = os.get_terminal_size(1); left, right, m, t, only = bar_at(cols)
+        if y < rows or b != 0: continue      # (clicking the visualizer itself does nothing)
         if abs(x - left) <= 1: return -1
         if abs(x - right) <= 1: return 1
         if m <= x < m + NAME: return "menu"           # the name: the menu
+        if os.environ.get("MUSICVIZ_LAUNCHER") and t < cols and abs(x - t) <= 1: return "themes"
         if os.environ.get("KITTY_LISTEN_ON") and only < cols and abs(x - only) <= 1: view("visualizer")
     return 0
 
@@ -366,20 +413,24 @@ def move(items, k, key):
     xs = sorted({a for a, _ in spots.values()}); to = xs[(xs.index(x) + (1 if key == "right" else -1)) % len(xs)]
     return min((abs(b - y), m) for m, (a, b) in spots.items() if a == to)[1]
 
-def menu(i):
+def paint(items, i, hover, extra=lambda k: ""):
+    """Draws a menu: its headings, and its items with i marked and the one under the mouse underlined."""
+    out = ["\x1b[?2026h\x1b[0m\x1b[2J"]
+    for x, y, text, k in items:
+        if k is None: out.append(f"\x1b[{y};{x}H{DIM}\x1b[1m{text}\x1b[0m"); continue
+        mark = "\u25cf " if k == i else "  "
+        out.append(f"\x1b[{y};{x}H{MAIN if k in (i, hover) else ''}{mark}" + ("\x1b[4m" if k == hover else "")
+                   + f"{text.rstrip()}\x1b[0m" + extra(k))
+    write("".join(out) + "\x1b[?2026l")
+
+def menu(i, place=layout, draw_with=paint):
     """Lets the user pick a mode, with the mouse or the arrow keys and Enter. Returns it, or i when they click
-    somewhere else, right click or press Escape."""
+    somewhere else, right click or press Escape. place and draw_with: another menu's layout() and paint()."""
     size, hover = None, i; write("\x1b[?1003h"); draw = True
     while True:
         new = os.get_terminal_size(1)
-        if new != size: size, draw = new, True; items = layout(*size)
-        if draw:
-            out = ["\x1b[?2026h\x1b[0m\x1b[2J"]
-            for x, y, text, k in items:
-                if k is None: out.append(f"\x1b[{y};{x}H{DIM}\x1b[1m{text}\x1b[0m"); continue
-                mark = "\u25cf " if k == i else "  "
-                out.append(f"\x1b[{y};{x}H{MAIN if k in (i, hover) else ''}{mark}" + ("\x1b[4m" if k == hover else "") + f"{text}\x1b[0m")
-            write("".join(out) + "\x1b[?2026l"); draw = False
+        if new != size: size, draw = new, True; items = place(*size)
+        if draw: draw_with(items, i, hover); draw = False
         for b, x, y, pressed in events(0.5):
             if b == "enter":
                 if state("view") == "player": view("player"); continue      # hidden: it comes back
@@ -391,6 +442,28 @@ def menu(i):
             at = next((k for cx, cy, text, k in items if k is not None and cy == y and cx <= x < cx + len(text) + 2), None)
             if at != hover: hover, draw = at, True
             if pressed and b == 0: return i if at is None else at
+
+def theme_menu():
+    """The themes, to pick one with the mouse or the arrow keys and Enter. music-viz then switches the panel to it."""
+    found = themes()
+    if not found: return
+    now = setting(COLORS).get("MUSICVIZ_THEME", "default")
+    i = next((k for k, t in enumerate(found) if t[0] == now), None)
+    wide = max(len(t[0]) for t in found) + 2
+    def place(cols, rows):
+        desc = max(len(t[1]) for t in found); full = wide + SWATCH + 2 + desc
+        if len(found) + 2 <= rows and full + 2 <= cols:          # a list, with what each one is
+            x, top = (cols - full - 2) // 2 + 1, max(1, (rows - len(found) - 2) // 2 + 1)
+            return [(x + 2, top, "Themes", None)] + [(x, top + 2 + k, f"{t[0]:<{wide + SWATCH}}", k) for k, t in enumerate(found)]
+        w = wide + SWATCH + 4; n = max(1, min(cols // w, len(found))); high = -(-len(found) // n)
+        x, top = max(1, (cols - n * w) // 2 + 1), max(1, (rows - high) // 2 + 1)
+        return [(x + k // high * w, top + k % high, f"{t[0]:<{wide + SWATCH}}", k) for k, t in enumerate(found) if top + k % high <= rows]
+    def draw_with(items, i, hover):
+        lines = any(k is None for *_, k in items)
+        paint(items, i, hover, lambda k: f"\x1b[{next(y for _, y, _, j in items if j == k)};"
+              f"{next(x for x, _, _, j in items if j == k) + 2 + wide}H" + swatch(found[k][2]) + (f"  {DIM}{found[k][1]}\x1b[0m" if lines else ""))
+    k = menu(i, place, draw_with)
+    if k is not None and k != i: ask("theme/" + found[k][0])
 
 def cava(i):
     """Runs cava until the mouse asks for something. It draws on a terminal of its own, a row shorter than the
@@ -435,6 +508,7 @@ def cava(i):
             data, left = data[:end], data[end:]
             out = data
             if not left and (b"J" in data or b"?1049" in data or time.monotonic() - drawn > 1):      # cleared, or once a second
+                if retheme(): return 0                       # again, with the new theme's colors
                 out += ("\x1b7" + bar(i) + "\x1b8").encode(); drawn = time.monotonic()
             if out: sys.stdout.buffer.write(b"\x1b[?2026h" + out + b"\x1b[?2026l"); sys.stdout.buffer.flush()      # shown all at once
     finally:
@@ -449,7 +523,7 @@ def cava(i):
         os.close(a); write("\x1b[?1049l\x1b[r\x1b[?1l\x1b>\x1b(B\x1b[0m")      # what cava would have put back
         if mode: termios.tcsetattr(1, termios.TCSADRAIN, mode)
 
-def show(i, audio, grad):
+def show(i, audio):
     """Draws mode i until the mouse asks for something. None: it failed."""
     STATE.clear(); size, draw = None, MODES[i][1]
     while True:
@@ -461,7 +535,8 @@ def show(i, audio, grad):
         except Exception:
             traceback.print_exc(); sys.stderr.flush(); return None
         out = ["\x1b[?2026h"]
-        for r, line in enumerate(c.c): out.append(f"\x1b[{r + 1};1H{color(grad, r, rows)}" + "".join([CHARS[n] for n in line]))
+        retheme()
+        for r, line in enumerate(c.c): out.append(f"\x1b[{r + 1};1H{color(GRAD, r, rows)}" + "".join([CHARS[n] for n in line]))
         write("".join(out) + bar(i) + "\x1b[?2026l")
         step = chosen(t + 1 / FPS - time.monotonic())
         if step: return step
@@ -473,13 +548,14 @@ def main():
     try: name = open(saved, encoding="utf-8").read().strip()
     except (OSError, UnicodeDecodeError): name = ""
     i = next((k for k, m in enumerate(MODES) if m[0] == name), 0)
-    old, audio, grad = termios.tcgetattr(0), Audio(), colors()
+    old, audio = termios.tcgetattr(0), Audio(); GRAD[:] = colors(); retheme()
     listen()
     try:
         while True:
             ready()
-            if MODES[i][1]: audio.start(); step = show(i, audio, grad)
+            if MODES[i][1]: audio.start(); step = show(i, audio)
             else: audio.stop(); step = cava(i)
+            if step == "themes": theme_menu(); continue
             if step == "menu": i = menu(i)
             elif step in ("up", "down"): i = regroup(i, step)
             else: i = 0 if step is None else (i + step) % len(MODES)

@@ -1,16 +1,24 @@
 #!/usr/bin/env bash
 # Starts the music panel: local relay (if not already running) + kitty with now-playing and cava.
 #   music-viz                  start the panel
+#   music-viz --theme <name>   start it with that theme, over the colors in your config
+#   music-viz --themes         list the themes
 #   music-viz --pin <place>    KDE Plasma, macOS: pin it to top-left, top-right, bottom-left, bottom-right or center
 #   music-viz --unpin          make it a normal window again
 #   music-viz --pop            KDE Plasma, macOS: pop the pinned panel out, or put it back
 share=${MUSICVIZ_SHARE:-/usr/share/music-viz}
-conf=${XDG_CONFIG_HOME:-$HOME/.config}/music-viz/config
+confdir=${XDG_CONFIG_HOME:-$HOME/.config}/music-viz
+conf=$confdir/config
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz
+themedirs=("$confdir/themes" "$share/themes")      # yours first: a theme of yours replaces a built-in one of that name
+choice=${XDG_STATE_HOME:-$HOME/.local/state}/music-viz/theme      # picked with the panel's theme button
 
 declare -A c=([width]=1008 [height]=490 [font]="FiraCode Nerd Font" [font_size]=12 [opacity]=0.6
-  [background]=#202020 [main_color]=#ff5ef1 [accent_color]=#5ef1ff [dim_color]=#78788c
-  [bar_colors]="#5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a")
+  [background]=#202020 [foreground]=#dddddd [main_color]=#ff5ef1 [accent_color]=#5ef1ff [dim_color]=#78788c
+  [off_color]=#464654 [bar_colors]="#5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a"
+  [label_colors]="#bd5eff #5ef1ff" [theme]=default)
+declare -A def=(); for k in "${!c[@]}"; do def[$k]=${c[$k]}; done      # (for --themes)
+LOOK=" font font_size opacity background foreground main_color accent_color dim_color off_color bar_colors label_colors "
 hex='#[0-9A-Fa-f]{6}'
 valid() {   # $1=key $2=value
   case $1 in
@@ -18,40 +26,108 @@ valid() {   # $1=key $2=value
     font_size)    [[ $2 =~ ^[0-9]+([.][0-9]+)?$ ]] ;;
     opacity)      [[ $2 =~ ^(0([.][0-9]+)?|1([.]0+)?)$ ]] ;;
     font)         [[ -n $2 ]] ;;
+    theme)        [[ $2 =~ ^[A-Za-z0-9_-]+$ ]] ;;
     bar_colors)   [[ $2 =~ ^$hex(\ +$hex){5}$ ]] ;;
+    label_colors) [[ $2 =~ ^$hex\ +$hex$ ]] ;;
     *)            [[ $2 =~ ^$hex$ ]] ;;
   esac
 }
-if [[ -f $conf ]]; then
+# reads a settings file: $1=file $2=array to fill $3=keys it may have (" a b ", or "" for all)
+load() {
+  local -n into=$2; local line k v
   while IFS= read -r line || [[ -n $line ]]; do
     [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
     if [[ $line =~ ^[[:space:]]*([a-z_]+)[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*$ ]]; then
       k=${BASH_REMATCH[1]} v=${BASH_REMATCH[2]}
-      if [[ -z ${c[$k]+x} ]]; then echo "music-viz: unknown setting '$k' in $conf" >&2
-      elif valid "$k" "$v"; then c[$k]=$v
-      else echo "music-viz: bad value for '$k' in $conf, using ${c[$k]}" >&2; fi
-    else echo "music-viz: can't read this line in $conf: $line" >&2; fi
-  done < "$conf"
-fi
+      if [[ -z ${c[$k]+x} || ( -n $3 && $3 != *" $k "* ) ]]; then echo "music-viz: unknown setting '$k' in $1" >&2
+      elif valid "$k" "$v"; then into[$k]=$v
+      else echo "music-viz: bad value for '$k' in $1, using ${c[$k]}" >&2; fi
+    else echo "music-viz: can't read this line in $1: $line" >&2; fi
+  done < "$1"
+}
+theme_file() {   # $1=name -> path of the theme, or fails
+  local d; for d in "${themedirs[@]}"; do [[ -f $d/$1.theme ]] && { REPLY=$d/$1.theme; return; }; done; return 1; }
+theme_names() {
+  local d f; for d in "${themedirs[@]}"; do for f in "$d"/*.theme; do [[ -f $f ]] && f=${f##*/} && echo "${f%.theme}"; done; done | sort -u; }
 
+declare -A mine=() theme=()
+[[ -f $conf ]] && load "$conf" mine ""
+pick="" set=""      # --theme on the command line; --set-theme: the panel's theme button
+args=()
+while (($#)); do
+  case $1 in
+    --theme|--set-theme)
+               [[ $1 == --set-theme ]] && set=1
+               if [[ -n ${2-} ]] && valid theme "$2"; then pick=$2; shift 2
+               else echo "music-viz: $1 needs a name, one of: $(theme_names | tr '\n' ' ')" >&2; exit 2; fi ;;
+    --theme=*) set -- --theme "${1#*=}" "${@:2}" ;;
+    *)         args+=("$1"); shift ;;
+  esac
+done
+set -- "${args[@]}"
+if [[ -n $set ]]; then theme_file "$pick" || { echo "music-viz: no theme called '$pick'" >&2; exit 1; }
+  mkdir -p "${choice%/*}"; printf '%s\n' "$pick" > "$choice"
+# picked with the button: like --theme, until you change your config after that
+elif [[ -z $pick && -f $choice && ! ( -f $conf && $conf -nt $choice ) ]]; then
+  read -r pick < "$choice"; valid theme "$pick" && theme_file "$pick" || pick=""
+fi
+name=${pick:-${mine[theme]:-default}}
+if theme_file "$name"; then load "$REPLY" theme "$LOOK"
+else echo "music-viz: no theme called '$name' (in ${themedirs[*]}), using the default colors" >&2; fi
+# your config's settings win over its theme, but a theme picked with --theme wins over your config
+if [[ -n $pick ]]; then for k in "${!mine[@]}"; do c[$k]=${mine[$k]}; done; for k in "${!theme[@]}"; do c[$k]=${theme[$k]}; done
+else for k in "${!theme[@]}"; do c[$k]=${theme[$k]}; done; for k in "${!mine[@]}"; do c[$k]=${mine[$k]}; done; fi
+c[theme]=$name
+
+swatch() { local h; for h in "$@"; do printf '\e[48;2;%d;%d;%dm  ' "0x${h:1:2}" "0x${h:3:2}" "0x${h:5:2}"; done; printf '\e[0m'; }
 case ${1-} in
   "") ;;
+  --themes)
+    while read -r n; do
+      declare -A t=(); for k in "${!def[@]}"; do t[$k]=${def[$k]}; done      # what it doesn't set stays the default
+      theme_file "$n"; load "$REPLY" t "$LOOK" 2>/dev/null
+      desc=$(sed -n '1s/^#[[:space:]]*//p' "$REPLY"); read -ra bars <<< "${t[bar_colors]}"
+      mark=" "; [[ $n == "$name" ]] && mark="*"
+      printf '%s %-14s ' "$mark" "$n"; swatch "${t[background]}" "${t[main_color]}" "${t[accent_color]}" "${t[dim_color]}"
+      printf ' '; swatch "${bars[@]}"; printf '  %s\n' "$desc"; unset t
+    done < <(theme_names)
+    echo; echo "Use one with 'theme = <name>' in $conf, or try it with music-viz --theme <name>."
+    echo "Your own themes go in $confdir/themes/<name>.theme"
+    exit ;;
   --pin)   exec python3 -I "$share/pin.py" pin "${2-}" "${c[width]}" "${c[height]}" ;;
   --unpin) exec python3 -I "$share/pin.py" unpin ;;
   --pop)   exec python3 -I "$share/pin.py" toggle ;;
-  *) sed -n '2,6s/^# *//p' "$0"; [[ $1 == -h || $1 == --help ]]; exit ;;
+  *) sed -n '2,8s/^# *//p' "$0"; [[ $1 == -h || $1 == --help ]]; exit ;;
 esac
 
 rgb() { printf '%d;%d;%d' "0x${1:1:2}" "0x${1:3:2}" "0x${1:5:2}"; }   # #rrggbb -> r;g;b
-mkdir -p "$cache"
-export MUSICVIZ_MAIN MUSICVIZ_ACCENT MUSICVIZ_DIM MUSICVIZ_VOLBAR MUSICVIZ_SEEKBAR MUSICVIZ_CAVA
-MUSICVIZ_MAIN=$(rgb "${c[main_color]}") MUSICVIZ_ACCENT=$(rgb "${c[accent_color]}") MUSICVIZ_DIM=$(rgb "${c[dim_color]}")
-MUSICVIZ_VOLBAR=$cache/volbar-${c[main_color]:1}-${c[dim_color]:1}   # pictures of the bars, per color pair
-MUSICVIZ_SEEKBAR=$cache/seekbar-${c[main_color]:1}-${c[dim_color]:1}
-MUSICVIZ_CAVA=$cache/cava.conf
-read -ra bars <<< "${c[bar_colors]}"; edit=()
-for i in "${!bars[@]}"; do edit+=(-e "s/^gradient_color_$((i + 1)) = .*/gradient_color_$((i + 1)) = '${bars[i]}'/"); done
-sed "${edit[@]}" "$share/cava.conf" > "$MUSICVIZ_CAVA"
+# The colors for the panel's scripts: in the environment, and in $cache/colors, which they watch to change
+# theme while running. Then visualizer.py's and cava's config.
+colors() {
+  mkdir -p "$cache"
+  export MUSICVIZ_MAIN MUSICVIZ_ACCENT MUSICVIZ_DIM MUSICVIZ_OFF MUSICVIZ_LABEL MUSICVIZ_VOLBAR MUSICVIZ_SEEKBAR MUSICVIZ_CAVA MUSICVIZ_THEME
+  MUSICVIZ_MAIN=$(rgb "${c[main_color]}") MUSICVIZ_ACCENT=$(rgb "${c[accent_color]}") MUSICVIZ_DIM=$(rgb "${c[dim_color]}")
+  MUSICVIZ_OFF=$(rgb "${c[off_color]}")
+  read -ra lab <<< "${c[label_colors]}"; MUSICVIZ_LABEL="${lab[0]}-${lab[1]}"   # the record's label with no cover
+  MUSICVIZ_VOLBAR=$cache/volbar-${c[main_color]:1}-${c[dim_color]:1}   # pictures of the bars, per color pair
+  MUSICVIZ_SEEKBAR=$cache/seekbar-${c[main_color]:1}-${c[dim_color]:1}
+  MUSICVIZ_CAVA=$cache/cava.conf MUSICVIZ_THEME=${c[theme]}
+  read -ra bars <<< "${c[bar_colors]}"; local edit=() i v
+  for i in "${!bars[@]}"; do edit+=(-e "s/^gradient_color_$((i + 1)) = .*/gradient_color_$((i + 1)) = '${bars[i]}'/"); done
+  sed "${edit[@]}" "$share/cava.conf" > "$MUSICVIZ_CAVA.tmp" && mv "$MUSICVIZ_CAVA.tmp" "$MUSICVIZ_CAVA"
+  for v in MAIN ACCENT DIM OFF LABEL VOLBAR SEEKBAR CAVA THEME; do v=MUSICVIZ_$v; printf '%s=%s\n' "$v" "${!v}"; done > "$cache/colors.tmp"
+  mv "$cache/colors.tmp" "$cache/colors"      # last: the scripts take it from here
+}
+colors
+if [[ -n $set ]]; then      # the running panel: kitty's own colors too (with remote control; else from the next start)
+  if [[ -n ${KITTY_LISTEN_ON-} ]]; then
+    kitten @ --to "$KITTY_LISTEN_ON" set-colors --all background="${c[background]}" foreground="${c[foreground]}" \
+      inactive_border_color="${c[background]}" >/dev/null
+    kitten @ --to "$KITTY_LISTEN_ON" set-background-opacity --all "${c[opacity]}" >/dev/null
+  fi
+  exit 0
+fi
+export MUSICVIZ_LAUNCHER; MUSICVIZ_LAUNCHER=$(readlink -f "$0")      # for the theme button (musicviz-url.sh)
 
 # KDE Plasma: the panel gets its pop-out button, and always starts and ends put back
 export MUSICVIZ_POP=""
@@ -73,7 +149,8 @@ if [[ $share != /usr/share/music-viz ]]; then      # run from where it was clone
 fi
 [[ $OSTYPE == darwin* ]] && os=(-o macos_quit_when_last_window_closed=yes -o "env=PATH=$PATH")
 look=(-o font_family="${c[font]}" -o font_size="${c[font_size]}"
-  -o background="${c[background]}" -o background_opacity="${c[opacity]}"
+  -o background="${c[background]}" -o foreground="${c[foreground]}" -o background_opacity="${c[opacity]}"
+  -o dynamic_background_opacity=yes
   -o remember_window_size=no -o initial_window_width="${c[width]}" -o initial_window_height="${c[height]}"
   -o "mouse_map=left press ungrabbed mouse_handle_click link"
   -o "mouse_map=left click ungrabbed no_op"
@@ -84,6 +161,6 @@ look=(-o font_family="${c[font]}" -o font_size="${c[font_size]}"
   -o "mouse_map=shift+left doublepress grabbed no_op"
   -o "mouse_map=shift+left triplepress grabbed no_op"
   -o window_border_width=0 -o draw_minimal_borders=yes -o active_border_color=none
-  -o inactive_border_color=#202020 -o window_padding_width=6 -o confirm_os_window_close=0)
+  -o inactive_border_color="${c[background]}" -o window_padding_width=6 -o confirm_os_window_close=0)
 if ((${#panel[@]})); then kitten panel "${remote[@]}" "${os[@]}" "${panel[@]}" "${look[@]}" -o enabled_layouts=splits,stack "$share/mac/panel.sh"
 else kitty "${remote[@]}" "${os[@]}" --title "Needle Drop" "${look[@]}" --session "$session"; fi

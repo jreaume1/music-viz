@@ -14,6 +14,7 @@ This is the `macos` branch. The Linux version is on [`main`](https://github.com/
 - **Spins back** like a DJ: the round arrow throws the record back to the start of the song.
 - **Gives you controls:** previous, play/pause, next, a seek bar and a volume slider.
 - **Switches visualizers** from the bar under them. See [Visualizers](#visualizers).
+- **Comes in themes,** ten to pick from with the paintbrush under the visualizer, or your own. See [Themes](#themes).
 - **Takes you there:** click the title, artist, album or source to open its page or jump to the app that's playing.
 - **Shows the playlist** you're playing from on Spotify, SoundCloud or YouTube, with a link to it. See [Playlists](#playlists).
 - **Remembers what played last.** Pausing keeps that app on the panel for 15 seconds, even if other players are paused too. Then it shows "Nothing playing".
@@ -185,17 +186,62 @@ cp config.example ~/.config/music-viz/config
 | Setting | Default | What it changes |
 |---|---|---|
 | `width`, `height` | `1008`, `490` | Window size in pixels |
+| `theme` | `default` | The colors, see [Themes](#themes) |
 | `font`, `font_size` | `FiraCode Nerd Font`, `12` | Text |
 | `opacity` | `0.6` | Background opacity, from 0 to 1 |
-| `background` | `#202020` | Background color |
+| `background`, `foreground` | `#202020`, `#dddddd` | Background color, plain text |
 | `main_color` | `#ff5ef1` | Title, progress bar and volume bar |
 | `accent_color` | `#5ef1ff` | Artist and buttons |
 | `dim_color` | `#78788c` | Other text |
+| `off_color` | `#464654` | Buttons you can't use right now |
 | `bar_colors` | Six colors | Visualizer, from bottom to top |
+| `label_colors` | `#bd5eff #5ef1ff` | The record's label when there's no cover art, top to bottom |
+
+A color set in your config wins over the theme's, so you can change just one.
 
 Invalid values are reported in the terminal and replaced by the default. Updates leave your config alone.
 
 If the window is too short for the full layout, the record shrinks and the lowest text lines are left out, so the controls stay usable. When it's about as big as the screen (150 columns or more, and 18 rows for the panel), the record goes above the text.
+
+### Themes
+
+A theme sets the colors, and can set the font and opacity too. These come with the panel:
+
+| Theme | Look |
+|---|---|
+| `default` | Needle Drop: neon pink and cyan |
+| `nord` | Arctic blues with aurora accents |
+| `dracula` | Pink, cyan and purple on deep grey |
+| `gruvbox` | Warm retro orange, aqua and yellow |
+| `catppuccin` | Catppuccin Mocha: soft pastels on dark |
+| `tokyo-night` | City-light blues and violets |
+| `sunset` | Violet into hot pink into gold |
+| `phosphor` | Green monochrome CRT |
+| `amber` | Orange monochrome CRT |
+| `paper` | Light: ink colors on cream |
+
+**Pick one from the panel:** click the paintbrush under the visualizer, then a theme (or move with the arrow keys and press Enter; right click or Escape closes the menu). The panel changes color right away and keeps the theme next time. Like `--theme`, it wins over the colors in your config, until you edit your config after that: then the config counts again.
+
+From the terminal:
+
+```sh
+music-viz --themes              # list them, with their colors
+music-viz --theme nord          # start with one, over the colors in your config
+```
+
+Or put `theme = nord` in your config.
+
+**Make your own** in `~/.config/music-viz/themes/<name>.theme`. It takes the look settings from the table above (all but `width`, `height` and `theme`), and anything it leaves out stays the default. The first comment line is its description in `--themes`. A theme of yours with the name of a built-in one replaces it. For example, `~/.config/music-viz/themes/midnight.theme`:
+
+```ini
+# Midnight: deep blue with a gold title
+background = #0b1021
+main_color = #f5c542
+accent_color = #7aa2f7
+bar_colors = #1d3b8b #2f5bd3 #4f7cff #7aa2f7 #b9c8ff #f5c542
+```
+
+Then `music-viz --theme midnight`. The built-in ones are in the `themes` folder of the music-viz folder you cloned, to start from.
 
 ## Pin it to your desktop
 
@@ -219,16 +265,16 @@ While the panel is pinned, the icon at its top right makes it an ordinary window
 | Record | Drag to scratch | 1/8 turn | 5/8 turn, and dragging turns it 5 times as far |
 | Progress bar | Seek | 2 seconds | 10 seconds |
 | Volume bar | Change the volume | 1% | 5% |
-| Title, artist, album, playlist, source | Click to open the page or jump to the playing app | | |
+| Title, artist, album, playlist, source | Click to open the page or jump to the playing app (it lights up under the mouse) | | |
 | Previous, play/pause, next | Click to control playback | | |
 | Icon at the top right (while pinned) | Click to [pop the panel out](#pop-it-out) or put it back | | |
 | Cross at the top right (while pinned) | Click to close the panel | | |
 | Arrows and the visualizer's name under it | Click the arrows to cycle, the name to open the menu | | |
+| Paintbrush under the visualizer | Click to [choose a theme](#themes) | | |
 | Corners under the visualizer | Click to show only the visualizer, or both again | | |
-| Crossed-out eye under the visualizer | Click to hide the visualizer | | |
 | Chart at the top right | Click to hide the visualizer or show it again | | |
 
-Scrolling up goes forward or louder. A title, artist, album or playlist that doesn't fit slides back and forth. Clicking or scrolling on the visualizer itself does nothing, because a trackpad does both too easily.
+Scrolling up goes forward or louder. Links light up when the mouse is over them: the title, artist and album, and the apps under "Nothing playing". A title, artist, album or playlist that doesn't fit slides back and forth. Clicking or scrolling on the visualizer itself does nothing, because a trackpad does both too easily.
 
 ### Scratching
 
@@ -245,7 +291,7 @@ With nothing playing, the empty record can be scratched too, just for fun. It pl
 
 ## Visualizers
 
-The bar under the visualizer has arrows to cycle, and clicking the name between them opens the menu, which lists them all. Right click or Escape closes it. The button after the arrows shows only the visualizer; the chart icon at the top right of the panel hides it. The panel starts with both, and remembers your choice.
+The bar under the visualizer has arrows to cycle, and clicking the name between them opens the menu, which lists them all. Right click or Escape closes it. The paintbrush after the arrows opens the [themes](#themes), and the button after that shows only the visualizer; the chart icon at the top right of the panel hides it. The panel starts with both, and remembers your choice.
 
 With the keyboard, click the panel first so it has the focus:
 
@@ -255,7 +301,7 @@ With the keyboard, click the panel first so it has the focus:
 | Up, Down | Next group (Spectrum, Waveform, Oscilloscope, Plots), the one before | Move |
 | Enter | Open the menu | Pick |
 | Space | Play or pause | Play or pause |
-| Escape | | Close |
+| Escape, or right click | | Close |
 
 After cava come:
 
@@ -367,7 +413,9 @@ The panel is the same one as on Linux. macOS has no MPRIS, PulseAudio or `player
 | `spotify-nav-server.py` | Relay between the panel and the add-ons |
 | `*.user.js`, `musicviz-nav.js` | Browser scripts and Spicetify extension |
 | `cava-loop.sh`, `cava.conf`, `visualizer.py` | Visualizers |
+| `themes/*.theme` | Built-in themes |
 | `pin.py`, `session.conf` | Hand `--pin` to `mac/pin.py`; the panel's two windows |
+| `music-viz --set-theme <name>` | Used by the paintbrush button: saves the choice and writes `~/.cache/music-viz/colors`, which the panel's scripts watch |
 | `config.example` | Settings and their defaults |
 
 ## License

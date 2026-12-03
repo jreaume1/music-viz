@@ -9,6 +9,7 @@ exec 2>>"${XDG_CACHE_HOME:-$HOME/.cache}/music-viz/click.log"; echo "$(date +%T)
 #   musicviz://launch/spotify|soundcloud|youtube|elisa|firefox
 #   musicviz://pop/toggle|close
 #   musicviz://view/player|visualizer       only show that half of the panel (again: both)
+#   musicviz://theme/<name>                  switch the running panel to that theme, and keep it (visualizer.py)
 #   musicviz://reveal/<player>?path=<file or dir/>
 #   musicviz://scnav/<player>?cmd=track|artist&url=<fallback>&hint=<title>
 url=$1; D=$(dirname "$(readlink -f "$0")")
@@ -66,6 +67,9 @@ case $action in
     k() { kitten @ --to "$KITTY_LISTEN_ON" "$@" >/dev/null; }
     if [[ $(cat "$run/view" 2>/dev/null) == "$player" ]]; then rm -f "$run/view"; k goto-layout splits
     else printf '%s' "$player" > "$run/view"; k focus-window --match "title:^$title\$"; k goto-layout stack; fi ;;
+  theme)  # the theme menu under the visualizer: music-viz writes the colors the panel's scripts watch
+    [[ -n ${MUSICVIZ_LAUNCHER-} && -f $MUSICVIZ_LAUNCHER ]] || exit 1
+    exec bash "$MUSICVIZ_LAUNCHER" --set-theme "$player" ;;
   pop)    # top right icons: close the panel; pop it out / put it back
     if [[ $player == close ]]; then
       pid=$(cat "$run/kitty" 2>/dev/null)

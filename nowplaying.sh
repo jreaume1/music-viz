@@ -3,7 +3,6 @@
 # Works with any MPRIS player: Spotify, browsers (SoundCloud/YouTube), VLC...
 DIR=$(dirname "$(readlink -f "$0")"); shopt -s extglob
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz; mkdir -p "$CACHE"
-C=$'\e[38;2;'${MUSICVIZ_ACCENT:-94;241;255}m; M=$'\e[38;2;'${MUSICVIZ_MAIN:-255;94;241}m; D=$'\e[38;2;'${MUSICVIZ_DIM:-120;120;140}m
 B=$'\e[1m'; R=$'\e[0m'
 own=Elisa; [[ $OSTYPE == darwin* ]] && own=Music      # the button for music of your own
 PAUSE_IDLE=15      # seconds paused before the panel falls back to the "Nothing playing" view
@@ -12,13 +11,29 @@ printf '\e[?25l\e[2J'; trap 'printf "\e[?25h"; clear_img; clear_bar' EXIT
 REC_ID=7001 BAR_ID=7002 SEEK_ID=7003                       # kitty image ids: the record and the volume bar (panel-mouse.py)
 clear_img() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $REC_ID; }
 clear_bar() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $BAR_ID; }
-SEEKBAR=${MUSICVIZ_SEEKBAR:-$CACHE/seekbar}
-VOLBAR=${MUSICVIZ_VOLBAR:-$CACHE/volbar}; [[ -f $VOLBAR/100.png ]] || python3 "$DIR/make-volbar.py" "$VOLBAR" 2>/dev/null
+# The colors music-viz chose (MUSICVIZ_*). It writes them to $COLORS too, again when a theme is picked from the
+# panel: then theme new takes them on
+COLORS=$CACHE/colors
+theme() {
+  local k v
+  [[ -n ${1-} ]] && while IFS='=' read -r k v; do [[ $k =~ ^MUSICVIZ_[A-Z]+$ ]] && printf -v "$k" '%s' "$v"; done < "$COLORS"
+  [[ -n ${1-} ]] && export "${!MUSICVIZ_@}"      # for make-record.sh and the bars' pictures
+  C=$'\e[38;2;'${MUSICVIZ_ACCENT:-94;241;255}m; M=$'\e[38;2;'${MUSICVIZ_MAIN:-255;94;241}m; D=$'\e[38;2;'${MUSICVIZ_DIM:-120;120;140}m
+  OFF=$'\e[38;2;'${MUSICVIZ_OFF:-70;70;84}m      # buttons that can't be used now
+  LABEL=${MUSICVIZ_LABEL:-#bd5eff-#5ef1ff}      # the label of a record without a cover (make-record.sh): one record per theme
+  IDLE=$CACHE/idle; [[ $LABEL != "#bd5eff-#5ef1ff" ]] && IDLE=$CACHE/idle-${LABEL//[#]/}
+  SEEKBAR=${MUSICVIZ_SEEKBAR:-$CACHE/seekbar}
+  VOLBAR=${MUSICVIZ_VOLBAR:-$CACHE/volbar}
+  if [[ ! -f $VOLBAR/100.png ]]; then      # (meanwhile, while it runs: the text bar)
+    if [[ -n ${1-} ]]; then python3 "$DIR/make-volbar.py" "$VOLBAR" 2>/dev/null & else python3 "$DIR/make-volbar.py" "$VOLBAR" 2>/dev/null; fi
+  fi; }
+theme
 redraw=1; trap 'redraw=1' WINCH      # taken into fresh when a pass starts, so that a resize during one counts for the next
 # mouse: panel-mouse.py drags the volume/progress bars and opens clicked links. It finds what is
 # where from the rows saved in $RUN, and keeps us off a bar being dragged with $RUN/drag-<vol|seek>.
 RUN=${XDG_RUNTIME_DIR:-/tmp}/music-viz-panel; mkdir -p -m 700 "$RUN"; rm -f "$RUN"/*; declare -A saved
 echo "$PPID" > "$RUN/kitty"      # for the close icon
+touch "$RUN/colors-seen"      # $COLORS newer than this: a theme was picked
 # panel-mouse.py draws on this terminal too: whatever takes more than one write (icat, long rows) holds this
 # lock, or its drawing lands inside an escape sequence and the rest of that shows up as text
 exec 9>"$RUN/tty.lock"
@@ -230,7 +245,7 @@ secs() { REPLY=""; [[ -n $1 ]] && printf -v REPLY '%d.%06d' $(($1 / 1000000)) $(
 
 look() {   # the record to show for now: $img
   if [[ -f $rec/spin.gif ]]; then img=$rec/spin.gif
-  elif [[ -f $CACHE/idle/still.png ]]; then img=$CACHE/idle/still.png      # being made: the empty one meanwhile
+  elif [[ -f $IDLE/still.png ]]; then img=$IDLE/still.png      # being made: the empty one meanwhile
   else img=""; fi; }
 # Last SoundCloud track, remembered across browser restarts (one field per line)
 SC_LAST=$CACHE/sc-last SC_LOAD=$CACHE/sc-load; sc_saved=""
@@ -263,6 +278,7 @@ sc_last_view() {   # after the SoundCloud button is clicked: show the last track
 
 while :; do
   mouse_on
+  if [[ $COLORS -nt $RUN/colors-seen ]]; then touch "$RUN/colors-seen"; theme new; saved=(); redraw=1; fi      # all in the new colors
   ((fresh = redraw, redraw = 0))
   if ((fresh)); then printf '\e[2J'; shown="__force__"; fit; fi
   icon_row
@@ -280,7 +296,7 @@ while :; do
     save now ""; clear_seek
     sc_last_view && { save empty ""; continue; }
     # idle: plain still record + friendly message + clickable list of open players
-    idle=$CACHE/idle
+    idle=$IDLE
     if [[ ! -f $idle/still.png && ! -f $idle/.building ]]; then
       mkdir -p "$idle"; touch "$idle/.building"
       ( "$DIR/make-record.sh" "" "$idle" >/dev/null 2>&1; rm -f "$idle/.building" ) &
@@ -512,7 +528,7 @@ while :; do
     elif [[ $sname == SoundCloud ]]; then art=$sc_art; fi
   fi
   ((generic)) && art=""      # ads: not the song's cover
-  key=$(printf '%s' "${art:-$title}" | md5sum | cut -c1-16); rec=$CACHE/$key
+  key=$(printf '%s' "${art:-$title $LABEL}" | md5sum | cut -c1-16); rec=$CACHE/$key
   if [[ ! -f $rec/spin.gif && ! -f $rec/.building ]]; then
     mkdir -p "$rec"; touch "$rec/.building"
     ( "$DIR/make-record.sh" "$art" "$rec" >/dev/null 2>&1; rm -f "$rec/.building" ) &
@@ -675,7 +691,6 @@ while :; do
     "org.mpris.MediaPlayer2.$p" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player \
     CanGoPrevious CanGoNext CanSeek CanPause CanPlay 2>/dev/null | tr '\n' ' ')"
   ((ad)) && { can_prev=false; can_next=false; can_seek=false; }
-  OFF=$'\e[38;2;70;70;84m'
   btn() { # $1=cmd $2=icon $3=enabled(true/false)
     if [[ $3 == false ]]; then printf '%s %s %s' "$OFF" "$2" "$C"
     else printf '%s %s %s' "${O}musicviz://ctl/$p?cmd=$1${E}" "$2" "${X}"; fi; }
