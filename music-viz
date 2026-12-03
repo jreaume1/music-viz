@@ -18,7 +18,7 @@ choice=${XDG_STATE_HOME:-$HOME/.local/state}/music-viz/theme      # picked with 
 declare -A c=([width]=1008 [height]=490 [font]="FiraCode Nerd Font" [font_size]=12 [opacity]=0.6
   [background]=#202020 [foreground]=#dddddd [main_color]=#ff5ef1 [accent_color]=#5ef1ff [dim_color]=#78788c
   [off_color]=#626271 [bar_colors]="#5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a"
-  [label_colors]="#bd5eff #5ef1ff" [theme]=default)
+  [label_colors]="#bd5eff #5ef1ff" [theme]=default [browser]=auto)
 declare -A def=(); for k in "${!c[@]}"; do def[$k]=${c[$k]}; done      # (for --themes)
 LOOK=" font font_size opacity background foreground main_color accent_color dim_color off_color bar_colors label_colors "
 hex='#[0-9A-Fa-f]{6}'
@@ -29,6 +29,7 @@ valid() {   # $1=key $2=value
     opacity)      [[ $2 =~ ^(0([.][0-9]+)?|1([.]0+)?)$ ]] ;;
     font)         [[ -n $2 ]] ;;
     theme)        [[ $2 =~ ^[A-Za-z0-9_-]+$ ]] ;;
+    browser)      [[ $2 =~ ^(auto|firefox|librewolf|chrome|chromium|brave|edge|vivaldi|opera|safari|arc)$ ]] ;;
     bar_colors)   [[ $2 =~ ^$hex(\ +$hex){5}$ ]] ;;
     label_colors) [[ $2 =~ ^$hex\ +$hex$ ]] ;;
     *)            [[ $2 =~ ^$hex$ ]] ;;
@@ -136,6 +137,7 @@ if [[ -n $set ]]; then      # the running panel: kitty's own colors too (with re
   exit 0
 fi
 export MUSICVIZ_LAUNCHER; MUSICVIZ_LAUNCHER=$(readlink -f "$0")      # for the theme button (musicviz-url.sh)
+export MUSICVIZ_BROWSER=${c[browser]}      # the browser for the panel's buttons (browser.py)
 
 # KDE Plasma: the panel gets its pop-out button, and always starts and ends put back
 export MUSICVIZ_POP=""

@@ -10,6 +10,11 @@ height = 490
 # A theme picked with the paintbrush under the visualizer wins over this, until you edit this file again.
 theme = default
 
+# The browser for the buttons under "Nothing playing" (and the SoundCloud and YouTube ones):
+# auto is your system's default browser. Or one of: firefox, librewolf, chrome, chromium, brave,
+# edge, vivaldi, opera, safari (macOS), arc (macOS)
+browser = auto
+
 # Font
 font = FiraCode Nerd Font
 font_size = 12

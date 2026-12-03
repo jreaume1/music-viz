@@ -20,7 +20,7 @@ This is the Linux version, on `main`. The Mac version is on the [`macos`](https:
 - **Remembers what played last.** Pausing keeps that app on the panel for 15 seconds, even if other players are paused too. Then it shows "Nothing playing".
 - **Pins to your desktop** below your windows on KDE Plasma, and pops out to stay above them. See [Pin it to your desktop](#pin-it-to-your-desktop).
 - **Reads local files,** including their tags and embedded covers.
-- **Stays useful when nothing is playing,** with an empty record and buttons for Spotify, SoundCloud, YouTube, Elisa and Firefox. The first three switch to a tab that's already open, if they can. See [Switching to open tabs](#switching-to-open-tabs).
+- **Stays useful when nothing is playing,** with an empty record and buttons for Spotify, SoundCloud, YouTube, Elisa and your browser (your default one, or the one in your [config](#customize)). The first three switch to a tab that's already open, if they can. See [Switching to open tabs](#switching-to-open-tabs).
 - **Recognizes ads** where it can, and dims skip and seek while they play.
 
 ## Screenshots
@@ -204,6 +204,7 @@ cp /usr/share/music-viz/config.example ~/.config/music-viz/config
 |---|---|---|
 | `width`, `height` | `1008`, `490` | Window size in pixels |
 | `theme` | `default` | The colors, see [Themes](#themes) |
+| `browser` | `auto` | The browser that the browser, SoundCloud and YouTube buttons open: `auto` is your default browser, or `firefox`, `librewolf`, `chrome`, `chromium`, `brave`, `edge`, `vivaldi` or `opera` |
 | `font`, `font_size` | `FiraCode Nerd Font`, `12` | Text |
 | `opacity` | `0.6` | Background opacity, from 0 to 1 |
 | `background`, `foreground` | `#202020`, `#dddddd` | Background color, plain text |

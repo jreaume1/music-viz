@@ -13,7 +13,7 @@ optdepends=('libkscreen: --pin on KDE Plasma'
             'ttf-firacode-nerd: font used by the original'
             'qt6-tools: raise app windows on KDE Plasma'
             'pipewire-pulse: audio capture and volume on PipeWire'
-            'firefox: SoundCloud and YouTube buttons'
+            'firefox: the browser buttons (any other browser works too: browser in the config)'
             'elisa: Elisa button'
             'dolphin: show local files')
 source=("music-viz-src::git+$url.git")

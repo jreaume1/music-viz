@@ -6,7 +6,7 @@ exec 2>>"${XDG_CACHE_HOME:-$HOME/.cache}/music-viz/click.log"; echo "$(date +%T)
 #   musicviz://ctl/<player>?cmd=previous|play-pause|next
 #   musicviz://seek/<player>?pos=<seconds>
 #   musicviz://vol/<player>?pct=<0-100>&site=<sc|yt|>
-#   musicviz://launch/spotify|soundcloud|youtube|elisa|firefox
+#   musicviz://launch/spotify|soundcloud|youtube|elisa|browser   (browser: see browser.py)
 #   musicviz://pop/toggle|close
 #   musicviz://view/player|visualizer       only show that half of the panel (again: both)
 #   musicviz://theme/<name>                  switch the running panel to that theme, and keep it (visualizer.py)
@@ -87,16 +87,15 @@ case $action in
         if command -v spotify >/dev/null; then setsid -f spotify >/dev/null 2>&1; else setsid -f flatpak run com.spotify.Client >/dev/null 2>&1; fi ;;
       soundcloud)   # its tab, else open the last played track's page; the panel shows its details
         "$D/focus-tab.py" soundcloud && exit
-        [[ $(curl -fs --max-time 0.5 "http://127.0.0.1:8974/alive?ch=sc") == 1 ]] && exec "$D/focus-app.sh" firefox soundcloud
+        [[ $(curl -fs --max-time 0.5 "http://127.0.0.1:8974/alive?ch=sc") == 1 ]] && exec python3 -I "$D/browser.py" focus soundcloud
         mvc=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz; touch "$mvc/sc-load"
         sc=$(sed -n 4p "$mvc/sc-last" 2>/dev/null); [[ $sc == https://soundcloud.com/* ]] || sc=https://soundcloud.com/discover
-        setsid -f firefox --new-tab "$sc" >/dev/null 2>&1; sleep 0.8; exec "$D/focus-app.sh" firefox ;;
+        exec python3 -I "$D/browser.py" open "$sc" ;;
       elisa)      pgrep -x elisa >/dev/null || { setsid -f elisa >/dev/null 2>&1; sleep 0.8; }
                   exec "$D/focus-app.sh" elisa ;;
-      firefox)    pgrep -x firefox >/dev/null || { setsid -f firefox >/dev/null 2>&1; sleep 0.8; }
-                  exec "$D/focus-app.sh" firefox ;;
+      browser|firefox) exec python3 -I "$D/browser.py" open ;;      # (firefox: the panel of an older version)
       youtube)    "$D/focus-tab.py" youtube && exit
-                  setsid -f firefox --new-tab https://www.youtube.com/ >/dev/null 2>&1; sleep 0.8; exec "$D/focus-app.sh" firefox ;;
+                  exec python3 -I "$D/browser.py" open https://www.youtube.com/ ;;
     esac ;;
   reveal) # local file -> show it in Dolphin; folder (trailing /) -> open it
     path=$(param path)
