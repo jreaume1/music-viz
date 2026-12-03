@@ -275,7 +275,7 @@ While the panel is pinned, the icon at its top right makes it an ordinary window
 |---|---|---|---|
 | Record | Drag to scratch | 1/8 turn | 5/8 turn, and dragging turns it 5 times as far |
 | Progress bar | Seek | 2 seconds | 10 seconds |
-| Volume bar | Change the volume. Grey and full when the panel can't change it, such as a browser without the [music-viz script](#soundcloud-and-youtube) | 1% | 5% |
+| Volume bar | Change the volume. Grey and full when the panel can't change it, such as a browser without the [music-viz script](#soundcloud-and-youtube). Clicking a grey bar on YouTube or SoundCloud opens a page that explains why | 1% | 5% |
 | Title, artist, album, playlist, source, ⓘ hint | Click to open the page or jump to the playing app (it lights up under the mouse) | | |
 | Previous, play/pause, next | Click to control playback | | |
 | Gear at the top right, next to the cross | Click to [edit the settings](#customize) | | |

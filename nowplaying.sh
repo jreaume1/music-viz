@@ -669,6 +669,9 @@ while :; do
     vol_line="${D}"$'\uf028'" ${vbar}${R} ${D}${vtxt}${R}"
   else      # no volume to change (a browser without the page script): full, greyed out like the buttons, no links
     vol_line="${OFF}"$'\uf028 \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u25cf 100%'"${R}"
+    # YouTube or SoundCloud: a click says why, and how to change that (the page about the browser script)
+    [[ $site =~ (^|\.)(youtube\.com|soundcloud\.com)$ ]] &&
+      vol_line="$(link "musicviz://help/$p" "${OFF}"$'\uf028 \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u25cf 100%')${R}"
   fi
   # hints = off: never) a hint while YouTube or SoundCloud plays in a browser without the script (help-browser.html), or
   # Spotify without the Spicetify extension (help-spotify.html). Counted in the width of the text (above, from the next
