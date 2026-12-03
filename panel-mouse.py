@@ -28,6 +28,20 @@ SPOTIFY = os.environ.get("MUSICVIZ_SPOTIFY", os.path.join(HERE, "spotify-open.sh
 VOLBAR = os.environ.get("MUSICVIZ_VOLBAR") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "music-viz", "volbar")
 SEEKBAR = os.environ.get("MUSICVIZ_SEEKBAR") or os.path.join(os.path.dirname(VOLBAR), "seekbar")
 M, D = (f"\x1b[38;2;{os.environ.get(k) or v}m" for k, v in (("MUSICVIZ_MAIN", "255;94;241"), ("MUSICVIZ_DIM", "120;120;140")))
+COLORS = os.path.join(os.path.dirname(VOLBAR), "colors")     # music-viz writes it again when a theme is picked
+seen = [None]
+
+def theme():
+    """Takes on the colors of a theme picked while the panel runs."""
+    global M, D, VOLBAR, SEEKBAR
+    try:
+        at = os.stat(COLORS).st_mtime_ns
+        if at == seen[0]: return
+        new = dict(line.rstrip("\n").split("=", 1) for line in open(COLORS, encoding="utf-8") if "=" in line)
+    except (OSError, UnicodeDecodeError, ValueError): return
+    seen[0] = at
+    M, D = (f"\x1b[38;2;{new.get(k) or v}m" for k, v in (("MUSICVIZ_MAIN", "255;94;241"), ("MUSICVIZ_DIM", "120;120;140")))
+    VOLBAR, SEEKBAR = new.get("MUSICVIZ_VOLBAR") or VOLBAR, new.get("MUSICVIZ_SEEKBAR") or SEEKBAR
 R = "\x1b[0m"
 TOKEN = re.compile(r"\x1b\]8;;(.*?)\x1b\\|\x1b\[[0-9;?]*[A-Za-z]|(.)", re.S)
 MOUSE = re.compile(rb"\x1b\[<(\d+);(-?\d+);(-?\d+)([Mm])")      # (outside the window, in a drag: below 0)
@@ -296,7 +310,7 @@ bars = {}
 def main():
     old = termios.tcgetattr(tty); new = termios.tcgetattr(tty)
     new[3] &= ~(termios.ICANON | termios.ECHO); new[6][termios.VMIN] = 1; new[6][termios.VTIME] = 0
-    termios.tcsetattr(tty, termios.TCSANOW, new)
+    termios.tcsetattr(tty, termios.TCSANOW, new); theme()
     os.write(tty, b"\x1b[?1002h\x1b[?1016h")      # report presses, drags, releases, in pixels
     buf, drag, pressed, until = b"", None, "", 0.0  # until: when the current scroll counts as over
     bars.update((k, Bar(k)) for k in ("vol", "seek")); vol = bars["vol"]
@@ -338,6 +352,7 @@ def main():
             try: data = os.read(tty, 4096)
             except OSError: break
             if not data: break
+            theme()
             for k in KEY.findall(data) or [k for k in (data,) if k in (b"\r", b"\n", b"\x1b")]:
                 try: KEYS.sendto(k, VISUALIZER)
                 except OSError: pass

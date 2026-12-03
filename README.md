@@ -202,17 +202,62 @@ cp /usr/share/music-viz/config.example ~/.config/music-viz/config
 | Setting | Default | What it changes |
 |---|---|---|
 | `width`, `height` | `1008`, `490` | Window size in pixels |
+| `theme` | `default` | The colors, see [Themes](#themes) |
 | `font`, `font_size` | `FiraCode Nerd Font`, `12` | Text |
 | `opacity` | `0.6` | Background opacity, from 0 to 1 |
-| `background` | `#202020` | Background color |
+| `background`, `foreground` | `#202020`, `#dddddd` | Background color, plain text |
 | `main_color` | `#ff5ef1` | Title, progress bar and volume bar |
 | `accent_color` | `#5ef1ff` | Artist and buttons |
 | `dim_color` | `#78788c` | Other text |
+| `off_color` | `#464654` | Buttons you can't use right now |
 | `bar_colors` | Six colors | Visualizer, from bottom to top |
+| `label_colors` | `#bd5eff #5ef1ff` | The record's label when there's no cover art, top to bottom |
+
+A color set in your config wins over the theme's, so you can change just one.
 
 Invalid values are reported in the terminal and replaced by the default. Package updates leave your config alone.
 
 If the window is too short for the full layout, the record shrinks and the lowest text lines are left out, so the controls stay usable. When it's about as big as the screen (150 columns or more, and 18 rows for the panel), the record goes above the text.
+
+### Themes
+
+A theme sets the colors, and can set the font and opacity too. These come with the panel:
+
+| Theme | Look |
+|---|---|
+| `default` | Needle Drop: neon pink and cyan |
+| `nord` | Arctic blues with aurora accents |
+| `dracula` | Pink, cyan and purple on deep grey |
+| `gruvbox` | Warm retro orange, aqua and yellow |
+| `catppuccin` | Catppuccin Mocha: soft pastels on dark |
+| `tokyo-night` | City-light blues and violets |
+| `sunset` | Violet into hot pink into gold |
+| `phosphor` | Green monochrome CRT |
+| `amber` | Orange monochrome CRT |
+| `paper` | Light: ink colors on cream |
+
+**Pick one from the panel:** click the paintbrush under the visualizer, then a theme (or move with the arrow keys and press Enter; Escape closes the menu). The panel changes color right away and keeps the theme next time. Like `--theme`, it wins over the colors in your config, until you edit your config after that: then the config counts again.
+
+From the terminal:
+
+```sh
+music-viz --themes              # list them, with their colors
+music-viz --theme nord          # start with one, over the colors in your config
+```
+
+Or put `theme = nord` in your config.
+
+**Make your own** in `~/.config/music-viz/themes/<name>.theme`. It takes the look settings from the table above (all but `width`, `height` and `theme`), and anything it leaves out stays the default. The first comment line is its description in `--themes`. A theme of yours with the name of a built-in one replaces it. For example, `~/.config/music-viz/themes/midnight.theme`:
+
+```ini
+# Midnight: deep blue with a gold title
+background = #0b1021
+main_color = #f5c542
+accent_color = #7aa2f7
+bar_colors = #1d3b8b #2f5bd3 #4f7cff #7aa2f7 #b9c8ff #f5c542
+```
+
+Then `music-viz --theme midnight`. The built-in ones are in `/usr/share/music-viz/themes`, to start from.
 
 ## Pin it to your desktop
 
@@ -256,8 +301,9 @@ On Plasma, the icon at the top right of the panel keeps it in view. It works whe
 | Previous, play/pause, next | Click to control playback | | |
 | Icon at the top right (Plasma) | Click to [pop the panel out](#pop-it-out) or put it back | | |
 | Cross at the top right (while pinned) | Click to close the panel | | |
-| Visualizer | Left click for the one before, right click for the next one | The next one or the one before | |
+| Visualizer | | The next one or the one before | |
 | Arrows and menu button under the visualizer | Click to cycle or open the menu | | |
+| Paintbrush under the visualizer | Click to [choose a theme](#themes) | | |
 | Corners under the visualizer | Click to show only the visualizer, or both again | | |
 | Crossed-out eye under the visualizer | Click to hide the visualizer | | |
 | Chart at the top right | Click to hide the visualizer or show it again | | |
@@ -280,7 +326,7 @@ With nothing playing, the empty record can be scratched too, just for fun. It pl
 
 ## Visualizers
 
-The bar under the visualizer has arrows to cycle and a button for the menu, which lists them all. The two buttons after that show only the visualizer, or hide it. The panel starts with both. The panel remembers your choice.
+The bar under the visualizer has arrows to cycle and a button for the menu, which lists them all. The paintbrush after it opens the [themes](#themes). The two buttons after that show only the visualizer, or hide it. The panel starts with both. The panel remembers your choice.
 
 With the keyboard, click the panel first so it has the focus:
 
@@ -394,7 +440,9 @@ The relay for the add-ons only accepts connections from your own computer (`127.
 | `spotify-nav-server.py` | Relay between the panel and the add-ons |
 | `*.user.js`, `musicviz-nav.js` | Browser scripts and Spicetify extension |
 | `cava-loop.sh`, `cava.conf`, `visualizer.py` | Visualizers |
+| `themes/*.theme` | Built-in themes |
 | `pin.py` | `--pin`, `--unpin` and popping out |
+| `music-viz --set-theme <name>` | Used by the paintbrush button: saves the choice and writes `~/.cache/music-viz/colors`, which the panel's scripts watch |
 | `config.example` | Settings and their defaults |
 
 ## License

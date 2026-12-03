@@ -1,0 +1,9 @@
+# Amber: orange monochrome CRT
+background = #0d0800
+foreground = #ffd36b
+main_color = #ffb000
+accent_color = #ffd36b
+dim_color = #9a7028
+off_color = #4a3510
+bar_colors = #7a4a00 #a86500 #d98200 #ffb000 #ffc94d #ffe4a1
+label_colors = #7a4a00 #ffb000
