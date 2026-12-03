@@ -62,14 +62,22 @@ def width(ch):
     if unicodedata.combining(ch): return 0
     return 2 if unicodedata.east_asian_width(ch) in "WF" else 1
 
+def icon(ch):
+    """A Nerd Font icon (Private Use Area): kitty draws it over the space after it too, twice as wide."""
+    o = ord(ch); return 0xE000 <= o <= 0xF8FF or o >= 0xF0000
+
 def cells(text, col):
-    """{column: url} for the linked cells of a drawn row starting at col."""
-    out, url = {}, ""
+    """{column: url} for the linked cells of a drawn row starting at col. An icon's link takes in the space after
+    it, where kitty draws its right half: else a click on that half does nothing."""
+    out, url, wide = {}, "", ""
     for m in TOKEN.finditer(text):
-        if m.group(2) is None:
+        ch = m.group(2)
+        if ch is None:
             if m.group(1) is not None: url = m.group(1)
             continue
-        for _ in range(width(m.group(2))):
+        if not url and ch == " " and wide: out[col] = wide
+        wide = url if url and icon(ch) else ""
+        for _ in range(width(ch)):
             if url: out[col] = url
             col += 1
     return out
