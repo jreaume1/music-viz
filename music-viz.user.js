@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         music-viz
 // @namespace    music-viz.local
-// @version      2.0
-// @description  Connects the music-viz panel to YouTube, YouTube Music and SoundCloud: its volume bar becomes the page's own volume, SoundCloud pages it links to open in the playing tab without stopping the music, and it shows how far a YouTube video is, the playlist you play from and when a SoundCloud ad plays. Idle until something plays; only talks to this computer.
+// @version      2.1
+// @description  Connects the music-viz panel to YouTube, YouTube Music and SoundCloud: its volume bar becomes the page's own volume, SoundCloud pages it links to open in the playing tab without stopping the music, and it shows how far a YouTube video or SoundCloud song is, the playlist you play from and when a SoundCloud ad plays. Idle until something plays; only talks to this computer.
 // @match        https://www.youtube.com/*
 // @match        https://music.youtube.com/*
 // @match        https://soundcloud.com/*
@@ -40,6 +40,10 @@
     return now.find((el) => !el.muted && el.volume) || now[0] || media[media.length - 1];
   }
   const scPlaying = () => { const b = $('.playControls__play'); return !!b && /(^|\s)(playing|sc-button-pause)(\s|$)/.test(b.className); };
+  // while an audio ad plays, SoundCloud opens its ad panel above the player, with "Ad" and a Skip button ("Ad 1 of 2"
+  // only when there are more); after it, that panel can stay a while with a banner and Dismiss instead: that's no ad.
+  // It also marks the player's badge (is-adPlaying), though not always
+  const scAd = () => !!($('.playControlsPanel.is-active .playControlsPanel__skipButton') || $('.playbackSoundBadge.is-adPlaying'));
   // sites whose own volume control is not simply the player element's volume
   const sites = [
     [/(^|\.)youtube(-nocookie)?\.com$/, () => {
@@ -84,8 +88,21 @@
     }
     return ['', ''];
   }
-  // how far the video is (Firefox doesn't always tell): [seconds, length, video id]
+  // m:ss or h:mm:ss at the end of an element's text, in seconds (SoundCloud's player bar; "-" for what's left)
+  const clock = (el) => {
+    const m = el && /(-?)(?:(\d+):)?(\d{1,2}):(\d{2})\s*$/.exec(el.textContent || '');
+    return m ? [m[1] === '-', ((+(m[2] || 0)) * 60 + +m[3]) * 60 + +m[4]] : null;
+  };
+  // how far the song is (Firefox doesn't always tell YouTube's, never SoundCloud's): [seconds, length, id]
   function time() {
+    if (/(^|\.)soundcloud\.com$/.test(here)) {       // the song in the player bar: its link is its id
+      if (scAd()) return null;                       // (the time of the ad, then)
+      const a = clock($('.playbackTimeline__timePassed')), b = clock($('.playbackTimeline__duration'));
+      const link = $('a.playbackSoundBadge__titleLink');
+      if (!a || !b || !link) return null;
+      const d = b[0] ? a[1] + b[1] : b[1];          // (clicked, it shows what's left of the song)
+      return d > 0 ? [a[1], d, new URL(link.href).pathname] : null;
+    }
     if (!/(^|\.)youtube\.com$/.test(here) || $('.ad-showing')) return null;
     const p = $('#movie_player'), w = p && (p.wrappedJSObject || p), el = p && p.querySelector('video');
     const v = w && w.getVideoData && w.getVideoData().video_id;
@@ -144,9 +161,8 @@
       track:  () => $('.playbackSoundBadge__titleLink'),
       artist: () => $('.playbackSoundBadge__lightLink'),
     };
-    // while audio ads play, SoundCloud marks its player's badge (is-adPlaying) and shows "Ad 1 of 2", in pieces
     const adPlayingSimple = () => {
-      if ($('.playbackSoundBadge.is-adPlaying')) return true;
+      if (scAd()) return true;
       const c = $('.playControls');
       return !!c && /(^|\n)\s*Ad\s+\d+\s+of\s+\d+/.test(c.innerText || '');
     };
