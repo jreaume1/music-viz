@@ -240,7 +240,7 @@ On other desktops, use your window manager's own rules with the window class or 
 
 ### Pop it out
 
-On Plasma, the icon at the top right of the panel keeps it in view. It works whether or not the panel is pinned. On macOS, it's there while the panel is pinned, and moves it to the middle of the screen above other windows, at the same size. Click it again to put it back.
+On Plasma, the icon at the top right of the panel keeps it in view. It works whether or not the panel is pinned. On macOS, it's there while the panel is pinned, and makes it an ordinary window in the middle of the screen, with a titlebar: move it, resize it, or use the green button for fullscreen. Other windows can go over it. Click it again to put it back.
 
 | Panel | Click the icon | Click it again |
 |---|---|---|
@@ -392,7 +392,7 @@ The relay for the add-ons only accepts connections from your own computer (`127.
 | `spotify-nav-server.py` | Relay between the panel and the add-ons |
 | `*.user.js`, `musicviz-nav.js` | Browser scripts and Spicetify extension |
 | `cava-loop.sh`, `cava.conf`, `visualizer.py` | Visualizers |
-| `pin.py`, `mac/pin.py` | `--pin`, `--unpin` and popping out (Plasma, macOS) |
+| `pin.py`, `mac/pin.py`, `mac/popout.py` | `--pin`, `--unpin` and popping out (Plasma, macOS) |
 | `config.example` | Settings and their defaults |
 
 ## License
