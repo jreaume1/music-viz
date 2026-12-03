@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The visualizer under the panel. The bar below it has arrows to cycle through them and a button for the menu,
-which Enter opens too. Clicking it (left button back, right button on), scrolling over it (not on macOS) and Left and Right cycle too;
+which Enter opens too. Clicking it (left button back, right button on) and scrolling over it (neither on macOS), and Left and Right cycle too;
 Up and Down go from group to group. Space plays or pauses.
 The first is cava. The others are live takes on the visualizers of LSaO (Linear Spectrum and Oscilloscope
 Visualizer) by Aaron F. Bianchi, https://github.com/aaronfbianchi/LSaO-visualizer, drawn with braille dots.
@@ -21,7 +21,7 @@ KEY = re.compile(rb"\x1b[\[O]([ABCD])")
 KEYS = {b"A": "up", b"B": "down", b"C": "right", b"D": "left"}
 RUNDIR = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
 OPENER = os.path.join(os.path.dirname(os.path.realpath(__file__)), "musicviz-url.sh")
-SCROLLS = sys.platform != "darwin"  # whether scrolling cycles: a trackpad does it too easily, and looks the same as a wheel
+SCROLLS = sys.platform != "darwin"  # whether scrolling over it or clicking it cycles: a trackpad does both too easily (a scroll looks the same as a wheel)
 INPUTS = [0]                       # and the socket where panel-mouse.py passes on keys
 SOCKET = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "music-viz-visualizer.sock")
 BIT = ((1, 8), (2, 16), (4, 32), (64, 128))                # braille: value of the dot in row y, column x of a cell
@@ -321,7 +321,9 @@ def chosen(wait):
         if b == "left" or b == 64 and SCROLLS: return -1
         if b not in (0, 2): continue
         cols, rows = os.get_terminal_size(1); left, right, m, only, hide = bar_at(cols)
-        if y < rows: return -1 if b == 0 else 1      # on the visualizer: left button back, right button on
+        if y < rows:                                  # on the visualizer: left button back, right button on
+            if SCROLLS: return -1 if b == 0 else 1
+            continue
         if b != 0: continue
         if abs(x - left) <= 1: return -1
         if abs(x - right) <= 1: return 1

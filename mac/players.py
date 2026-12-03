@@ -186,10 +186,34 @@ def on_media():
         length, pos, at = (m.get(k) for k in ("durationMicros", "elapsedTimeMicros", "timestampEpochMicros"))
         cmds = [c for c in m.get("supportedCommands") or [] if isinstance(c, dict)]
         can = lambda *ids: "true" if not cmds or any(c.get("id") in ids and c.get("enabled", True) for c in cmds) else "false"
+        url = pages[name][1] if pages.get(name, ("",))[0] == title else ""
+        skips = lambda *ids: "true" if sc_skips and soundcloud(url) else can(*ids)      # (SoundCloud's own buttons, by Safari's script)
         tell(name, app=app, status="Playing" if playing else "Paused", title=title, artist=clean(m.get("artist")), album=clean(m.get("album")), art=m.get("_art", ""),
-             url=pages[name][1] if pages.get(name, ("",))[0] == title else "", track="", length=int(length) if length and 0 < length < 4e11 else 0,
+             url=url, track="", length=int(length) if length and 0 < length < 4e11 else 0,
              pos=None if pos is None else max(0, int(pos)), at=int(at) if at and playing else t, rate=int(rate * 1000) if playing and rate > 0 else 1000,
-             volume="", can=" ".join((can(5), can(4), "true", can(1, 2), can(0, 2))))
+             volume="", can=" ".join((skips(5), skips(4), "true", can(1, 2), can(0, 2))))
+
+sc_browser = ("", "")         # the browser that last played SoundCloud: (name, app)
+sc_skips = False              # whether the SoundCloud page playing presses next and previous itself (Safari's script)
+def soundcloud(url): return (urllib.parse.urlparse(url or "").hostname or "").endswith("soundcloud.com")
+def adverts():
+    """SoundCloud's ads: macOS says nothing plays meanwhile (Safari), but soundcloud-nav.user.js tells the relay. The
+    browser shows them then, as an ad from SoundCloud (nowplaying.sh asks the relay too, and says so)."""
+    global sc_browser, sc_skips
+    with lock: url = players.get(current, BLANK)["url"] if current else ""
+    skips = soundcloud(url) and relay("/skip?host=soundcloud.com") == "ok"
+    with lock:
+        if skips != sc_skips: sc_skips = skips; on_media()
+        for n, s in players.items():
+            if s["track"] != "ad" and (urllib.parse.urlparse(s["url"]).hostname or "").endswith("soundcloud.com"): sc_browser = (n, s["app"])
+        name, app = sc_browser; fake = players.get(name, BLANK)["track"] == "ad"
+        if not name or current and not fake: return                              # (something plays, and says so itself)
+    ad = relay("/ad?ch=sc") == "1"
+    with lock:
+        if ad and not current:
+            tell(name, app=app, status="Playing", title="Advertisement", artist="Sponsored", album="", art="", url="https://soundcloud.com/",
+                 track="ad", length=0, pos=None, volume="", can="false false false true true")
+        elif not ad and fake: drop(name)
 
 def relay(path):
     try:
@@ -222,13 +246,17 @@ def obey(line):
     m = re.fullmatch(r"([a-z-]+) ([A-Za-z0-9._-]+)(?: ([0-9]+(?:\.[0-9]+)?))?", line.strip())
     if not m: return
     cmd, name, n = m[1], m[2], float(m[3] or 0)
+    playing = None            # play-pause of what macOS says plays: whether it does right now (what it said last can be old)
+    if cmd == "play-pause" and name == current and current_app not in asked:
+        try: playing = bool(json.loads(subprocess.run(["media-control", "get"], capture_output=True, text=True, timeout=3).stdout or "{}").get("playing"))
+        except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired): pass
     with lock:
         s = players.get(name); t = us()
         if not s: return
         app = s["app"]; scripted = app in asked
         if not scripted and (name != current or cmd == "volume"): return         # (macOS only takes commands for what plays now)
         if cmd in ("play", "pause", "play-pause"):
-            on = cmd == "play" or cmd == "play-pause" and s["status"] != "Playing"
+            on = cmd == "play" or cmd == "play-pause" and not (s["status"] == "Playing" if playing is None else playing)
             held[name] = time.monotonic() + HOLD; tell(name, status="Playing" if on else "Paused", pos=where(s, t), at=t)
         elif cmd == "position": held[name] = time.monotonic() + HOLD; tell(name, pos=int(n * 1e6), at=t)
         elif cmd == "volume": held[name] = time.monotonic() + HOLD; tell(name, volume=f"{min(1.0, n):.2f}")
@@ -241,6 +269,13 @@ def obey(line):
         if do: scripts.ask(app, f'tell application id "{app}" to {do}')
     else:
         do = ["seek", f"{n:.3f}"] if cmd == "position" else [SEND[cmd]] if cmd in SEND else None
+        if cmd == "play-pause": do = ["play" if on else "pause"]      # Safari's pages take play and pause, but not toggling
+        # SoundCloud in Safari: its own buttons, in the page that plays (macOS doesn't always have them)
+        if cmd in ("next", "previous") and soundcloud(s["url"]) and relay(f"/skip?host=soundcloud.com&cmd={cmd}") == "ok": do = None
+        # a page that seeks itself (SoundCloud in Safari): seeking its audio from here would go behind the site's player
+        if cmd == "position" and (name in ("firefox", "safari") or name in CHROMES):
+            host = urllib.parse.quote(urllib.parse.urlparse(s["url"]).hostname or "")
+            if host and relay(f"/seek?host={host}&ms={int(n * 1000)}&len={s['length'] // 1000}") == "ok": do = None
         if do: subprocess.run(["media-control", *do], timeout=10, **QUIET)
     if cmd in ("next", "previous"): kick.set()
 
@@ -281,7 +316,7 @@ def main():
     parent = os.getppid(); time.sleep(0.3)
     while os.getppid() == parent:
         kick.wait(1); kick.clear()
-        for f in (lambda: poll(SPOTIFY), lambda: poll(MUSIC), browse):
+        for f in (lambda: poll(SPOTIFY), lambda: poll(MUSIC), browse, adverts):
             try: f()
             except Exception: traceback.print_exc(); sys.stderr.flush()
         for name in [n for n, end in held.items() if time.monotonic() >= end]:   # what was kept back after a command
