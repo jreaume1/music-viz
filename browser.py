@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """The browser the panel's buttons use: the one in your config (browser = firefox, chrome, ...), or with
-browser = auto (the default) your system's default browser. Zen and other Firefox-based browsers open pages in a new tab.
+browser = default (or auto, its old name) your system's default browser. Zen and other Firefox-based browsers open pages in a new tab.
   browser.py which                 prints  key, name, icon and the player name it has in the panel, a tab between each
   browser.py open [<page>]         opens it (the page in a new tab) and brings it to the front
-  browser.py focus [<hint>]        brings it to the front: on Linux, its window with the hint in its title if there is one"""
+  browser.py focus [<hint>]        brings it to the front: on Linux, its window with the hint in its title if there is one
+  browser.py list                  prints the browsers this computer has, key and name with a tab between, the system's
+                                   default first (for the settings)"""
 import os, plistlib, re, shutil, subprocess, sys, time
 HERE = os.path.dirname(os.path.realpath(__file__))
 MAC = sys.platform == "darwin"
@@ -60,8 +62,17 @@ def command(c):
     path = shutil.which(c)
     return [path] if path else None
 
+def installed(k):
+    """Whether this computer has browser k."""
+    if MAC:
+        if not KNOWN[k][5]: return False
+        try: return bool(subprocess.run(["mdfind", f"kMDItemCFBundleIdentifier == '{KNOWN[k][5]}'"], capture_output=True,
+                                        text=True, timeout=5).stdout.strip())
+        except (OSError, subprocess.TimeoutExpired): return False
+    return any(command(c) for c in KNOWN[k][2])
+
 def chosen():
-    want = (os.environ.get("MUSICVIZ_BROWSER") or "auto").lower()
+    want = (os.environ.get("MUSICVIZ_BROWSER") or "default").lower()
     return want if want in KNOWN else default()
 
 def focus(k, hint=""):
@@ -93,6 +104,9 @@ def main(args):
         if page and not re.match(r"https://[A-Za-z0-9.-]+/", page): sys.exit("browser.py: only https pages")
         open_(k, page)
     elif what == "focus": focus(k, args[1] if len(args) > 1 else "")
+    elif what == "list":
+        d = default()
+        for b in [d] + [b for b in KNOWN if b != d and installed(b)]: print(f"{b}\t{KNOWN[b][0]}")
     else: sys.exit(__doc__)
 
 if __name__ == "__main__": main(sys.argv[1:])
