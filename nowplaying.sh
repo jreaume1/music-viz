@@ -10,7 +10,9 @@ B=$'\e[1m'; R=$'\e[0m'
 own=Elisa; [[ $OSTYPE == darwin* ]] && own=Music      # the button for music of your own
 PAUSE_IDLE=15      # seconds paused before the panel falls back to the "Nothing playing" view
 TX=18 CTRL=8                                  # text column; row of the volume, controls and progress bar (see fit)
-printf '\e[?25l\e[2J'; trap 'printf "\e[?25h"; clear_img; clear_bar' EXIT
+# no line wrapping: a row too long for the pane is cut off at its edge, instead of going on at the start of the next
+# row, or on the last row scrolling the whole panel up (and leaving rows drawn before above the new ones)
+printf '\e[?25l\e[?7l\e[2J'; trap 'printf "\e[?25h\e[?7h"; clear_img; clear_bar' EXIT
 REC_ID=7001 BAR_ID=7002 SEEK_ID=7003                       # kitty image ids: the record and the volume bar (panel-mouse.py)
 clear_img() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $REC_ID; }
 clear_bar() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $BAR_ID; }
@@ -45,7 +47,7 @@ mouse_pid=""
 mouse_on() { [[ -n $mouse_pid ]] && kill -0 "$mouse_pid" 2>/dev/null && return
   python3 "$DIR/panel-mouse.py" "$RUN" "$TX" </dev/tty 2>>"$CACHE/mouse.log" 9>&- & mouse_pid=$!; }
 save() { [[ ${saved[$1]-} == "$2" ]] || { saved[$1]=$2; printf '%s' "$2" > "$RUN/$1"; }; }
-trap 'kill $mouse_pid $sk_pid 2>/dev/null; wait $mouse_pid 2>/dev/null; printf "\e[?1003l\e[?1002l\e[?1016l\e[?25h"; clear_img; clear_bar; seek_on=1; clear_seek' EXIT
+trap 'kill $mouse_pid $sk_pid 2>/dev/null; wait $mouse_pid 2>/dev/null; printf "\e[?1003l\e[?1002l\e[?1016l\e[?25h\e[?7h"; clear_img; clear_bar; seek_on=1; clear_seek' EXIT
 shown=""                                        # what image is currently placed
 
 # OSC 8 hyperlink: clickable in kitty. $1=url $2=visible text
@@ -122,7 +124,7 @@ beside() {   # text ($1 wide) in the middle of the panel, record to the left of 
   if ((TW && !BIG)); then TX=$((TC - TW / 2)); IMG_X=$((TX - 1 - GAP - IMG_W)); ((IMG_X < 0)) && { IMG_X=0; TX=$((IMG_W + GAP + 1)); }
   else IMG_X=$((BX - 1 + (G - IMG_W) / 2)); TX=$BX; fi
   g="$CTRL $IMG_W $IMG_H $IMG_X $ROW $TX $CX $VX $VOL"
-  [[ $g == "${saved[geom]-}" && $tr == "$TR" ]] || { rm -f "$RUN"/row*; saved=(); shown="__force__"; }
+  [[ $g == "${saved[geom]-}" && $tr == "$TR" ]] || { rm -f "$RUN"/row*; saved=(); shown="__force__"; printf '\e[2J'; }      # (nothing left where things were)
   [[ $tr == "$TR" ]] || for ((y = ROW; y < CTRL; y++)); do printf '\e[%d;%dH\e[K' "$y" "$TX"; done      # the text moves
   save geom "$g"; icon_row; }
 widest() {   # width of the longest of these lines, with their icons
@@ -234,8 +236,9 @@ place_() { # $1 = image file or "" to clear
   [[ $1 == "$shown" && ! -e $RUN/let-go ]] && return
   clear_img
   local y; for ((y = ROW; y < ROW + IMG_H; y++)); do printf '\e[%d;1H%*s' "$y" $((BIG ? cols : TX - 1)) ""; done    # stray text under it
+  printf '\e[1;1H'      # (anything icat ends with lands at the top, so it can't scroll the panel)
   [[ -n $1 && -f $1 ]] && kitten icat --stdin=no --transfer-mode=file --image-id $REC_ID --align left --place ${IMG_W}x${IMG_H}@${IMG_X}x$((ROW - 1)) "$1" 2>/dev/null
-  printf '\e[?1003h\e[?1016h'      # icat may switch mouse reporting off (1003: moves too, for lit())
+  printf '\e[?1003h\e[?1016h\e[?7l'      # icat may switch mouse reporting off (1003: moves too, for lit()), and wrapping on
   shown=$1
   local t=${EPOCHREALTIME/[.,]/} f=""
   [[ -f $RUN/let-go ]] && { read -r f < "$RUN/let-go"; rm -f "$RUN/let-go"; }      # the hand's angle (panel-mouse.py)
