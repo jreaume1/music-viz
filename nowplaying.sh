@@ -22,6 +22,7 @@ theme() {
   local k v
   [[ -n ${1-} ]] && while IFS='=' read -r k v; do [[ $k =~ ^MUSICVIZ_[A-Z]+$ ]] && printf -v "$k" '%s' "$v"; done < "$COLORS"
   [[ -n ${1-} ]] && export "${!MUSICVIZ_@}"      # for make-record.sh and the bars' pictures
+  local a=${MUSICVIZ_ACCENT:-94;241;255}; UL=$'\e[4m\e[58:2::'${a//;/:}m      # an icon under the mouse: underlined in the accent color
   C=$'\e[38;2;'${MUSICVIZ_ACCENT:-94;241;255}m; M=$'\e[38;2;'${MUSICVIZ_MAIN:-255;94;241}m; D=$'\e[38;2;'${MUSICVIZ_DIM:-120;120;140}m
   OFF=$'\e[38;2;'${MUSICVIZ_OFF:-98;98;113}m      # buttons that can't be used now
   LABEL=${MUSICVIZ_LABEL:-#bd5eff-#5ef1ff}      # the label of a record without a cover (make-record.sh): one record per theme
@@ -80,18 +81,31 @@ row() {   # print a text row beside the record, centered (but the icon in row 1)
   local n=$1 s=$2
   if ((n > 1)); then n=$((TR + n - 2)); ((n < CTRL)) || return; mid "$s" $TC $TX; s=$REPLY; fi
   save "row$n" "$s"; lit "$s"; printf '\e[%d;%dH\e[K%s' "$n" "$TX" "$REPLY"; }
+NOUL=$'\e[24m\e[59m' ICON='^( ?)([^ ])( ?)$'
+NARROW=$''      # icons no wider than a cell (in FiraCode Nerd Font): kitty draws them in one, not two
 lit() {   # $1 with the link under the mouse underlined and in the main color, as panel-mouse.py's lit() draws it
-  local h="" open pre rest back=$'\e[39m' end=$'\e]8;;\e\\'
+  # (an icon, one character with a space after it in the link or right after it, keeps its color: it's underlined in
+  # the accent color, with that space as kitty draws it over both cells, unless it fits in one)
+  local h="" open pre rest back=$'\e[39m' end=$'\e]8;;\e\\' in after g
   REPLY=$1; [[ -s $RUN/hover ]] || return 0; read -r h < "$RUN/hover"; [[ -n $h ]] || return 0
   open=$'\e]8;;'$h$'\e\\'; [[ $1 == *"$open"*"$end"* ]] || return 0
-  pre=${1%%"$open"*}; rest=${1#*"$open"}
+  pre=${1%%"$open"*}; rest=${1#*"$open"}; in=${rest%%"$end"*}; after=${rest#*"$end"}
+  if [[ $in =~ $ICON ]] && [[ -n ${BASH_REMATCH[3]} || $after == " "* ]]; then
+    g=${BASH_REMATCH[2]}
+    if [[ -n ${BASH_REMATCH[3]} ]]; then
+      if [[ $NARROW == *"$g"* ]]; then g=$UL$g$NOUL" "; else g=$UL$g" "$NOUL; fi
+      REPLY=$pre$open${BASH_REMATCH[1]}$g$end$after
+    elif [[ $NARROW == *"$g"* ]]; then REPLY=$pre$open$UL$g$NOUL$end$after
+    else REPLY=$pre$open$UL$g$end" "$NOUL${after:1}; fi
+    return 0
+  fi
   [[ $pre == *$'\e[38;2;'* ]] && { back=${pre##*$'\e[38;2;'}; back=$'\e[38;2;'${back%%m*}m; }
   REPLY=$pre$open$'\e[4m'$M${rest%%"$end"*}$'\e[24m'$back$end${rest#*"$end"}; }
 ctl() {   # $1 = buttons, level with the volume; $2 = time, progress bar and length, above them
   local c=$((BX + G / 2)) n; ((c > VX - 9)) && c=$((VX - 9))      # clear of the volume
   c=$((c - 3 * SB))      # (play stays in the middle)
-  mid "$1" $c $CX; save "row$VOL" "$REPLY"; n=$REPLY; len_of "$n"; REPLY=$((VX - CX - REPLY))
-  locked printf '\e[%d;%dH%s%*s' "$VOL" "$CX" "$n" $((REPLY > 0 ? REPLY : 0)) ""      # (up to the volume)
+  mid "$1" $c $CX; save "row$VOL" "$REPLY"; n=$REPLY; len_of "$n"; c=$((VX - CX - REPLY)); lit "$n"      # (the button under the mouse)
+  locked printf '\e[%d;%dH%s%*s' "$VOL" "$CX" "$REPLY" $((c > 0 ? c : 0)) ""      # (up to the volume)
   [[ -e $RUN/drag-seek ]] && return
   save "row$CTRL" "$2"; locked printf '\e[%d;%dH\e[K%s' "$CTRL" "$CX" "$2"; }
 idle_ctl() { IDLE_CTL=""; ((SB)) && IDLE_CTL+="${C} $(link musicviz://spinback/ $'\uf0e2')    "; IDLE_CTL+="${D}"; IDLE_CTL+=" "$'\uf04a'"     "$'\uf04b'"     "$'\uf04e'" ${R}"; }      # the buttons, while there's nothing to control
@@ -135,40 +149,41 @@ beside() {   # text ($1 wide) in the middle of the panel, record to the left of 
 widest() {   # width of the longest of these lines, with their icons
   local s; REPLY=0; for s; do ((${#s} + 3 > REPLY)) && REPLY=$((${#s} + 3)); done; }
 
-icon_row() {   # top right: view toggles, pop out / put back, settings, close while pinned
+icon_row() {   # top right: view toggles, pop out / put back, settings, close while pinned. In the theme's main color,
+               # the view shown alone in its accent color
   local i=() view c
 
   if [[ -n ${KITTY_LISTEN_ON-} ]]; then
     view=$(cat "$RUN/view" 2>/dev/null)
 
     # Player-only: vinyl record
-    c=$D
+    c=$M
     [[ $view == player ]] && c=$C
-    i+=("$c$(link musicviz://view/player $'\uf8d9')$D")
+    i+=("$c$(link musicviz://view/player $'\uf8d9')")
 
     # Visualizer-only: waveform
-    c=$D
+    c=$M
     [[ $view == visualizer ]] && c=$C
-    i+=("$c$(link musicviz://view/visualizer $'\ue473')$D")
+    i+=("$c$(link musicviz://view/visualizer $'\ue473')")
   fi
 
   if [[ -n ${MUSICVIZ_POP-} ]]; then
     if [[ -e $RUN/popped ]]; then
-      i+=("$(link musicviz://pop/toggle $'\uf08d')")
+      i+=("$M$(link musicviz://pop/toggle $'\uf08d')")
     else
-      i+=("$(link musicviz://pop/toggle $'\uf08e')")
+      i+=("$M$(link musicviz://pop/toggle $'\uf08e')")
     fi
   fi
 
-  i+=("$(link musicviz://settings/panel $'\uf013')")
+  i+=("$M$(link musicviz://settings/panel $'\uf013')")
   [[ -n ${MUSICVIZ_POP-} && ! -e $RUN/popped ]] && ((PINNED)) &&
-    i+=("$(link musicviz://pop/close $'\uf00d')")
+    i+=("$M$(link musicviz://pop/close $'\uf00d')")
 
   local n=${#i[@]} all
   printf -v all "%s   " "${i[@]}"
   all=${all%   }
 
-  row 1 "$(printf '%*s' $((cols - TX + 1 - 4 * n)) '')${D}$all ${R}"      # (the space: the last one is drawn as wide too)
+  row 1 "$(printf '%*s' $((cols - TX + 1 - 4 * n)) '')${M}$all ${R}"      # (the space: the last one is drawn as wide too)
   return 0
 }
 

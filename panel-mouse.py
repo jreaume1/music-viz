@@ -28,12 +28,15 @@ SPOTIFY = os.environ.get("MUSICVIZ_SPOTIFY", os.path.join(HERE, "spotify-open.sh
 VOLBAR = os.environ.get("MUSICVIZ_VOLBAR") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "music-viz", "volbar")
 SEEKBAR = os.environ.get("MUSICVIZ_SEEKBAR") or os.path.join(os.path.dirname(VOLBAR), "seekbar")
 M, D = (f"\x1b[38;2;{os.environ.get(k) or v}m" for k, v in (("MUSICVIZ_MAIN", "255;94;241"), ("MUSICVIZ_DIM", "120;120;140")))
+UL = "\x1b[4m\x1b[58:2::" + (os.environ.get("MUSICVIZ_ACCENT") or "94;241;255").replace(";", ":") + "m"      # an icon under the mouse
+NOUL = "\x1b[24m\x1b[59m"
+NARROW = "\uf053\uf054\uf04c\uf00d"      # icons no wider than a cell (in FiraCode Nerd Font): kitty draws them in one, not two
 COLORS = os.path.join(os.path.dirname(VOLBAR), "colors")     # music-viz writes it again when a theme is picked
 seen = [None]
 
 def theme():
     """Takes on the colors of a theme picked while the panel runs."""
-    global M, D, VOLBAR, SEEKBAR
+    global M, D, UL, VOLBAR, SEEKBAR
     try:
         at = os.stat(COLORS).st_mtime_ns
         if at == seen[0]: return
@@ -41,6 +44,7 @@ def theme():
     except (OSError, UnicodeDecodeError, ValueError): return
     seen[0] = at
     M, D = (f"\x1b[38;2;{new.get(k) or v}m" for k, v in (("MUSICVIZ_MAIN", "255;94;241"), ("MUSICVIZ_DIM", "120;120;140")))
+    UL = "\x1b[4m\x1b[58:2::" + (new.get("MUSICVIZ_ACCENT") or "94;241;255").replace(";", ":") + "m"
     VOLBAR, SEEKBAR = new.get("MUSICVIZ_VOLBAR") or VOLBAR, new.get("MUSICVIZ_SEEKBAR") or SEEKBAR
 R = "\x1b[0m"
 TOKEN = re.compile(r"\x1b\]8;;(.*?)\x1b\\|\x1b\[[0-9;?]*[A-Za-z]|(.)", re.S)
@@ -93,22 +97,34 @@ HOVER, OSC8, ST = os.path.join(RUN, "hover"), "\x1b]8;;", "\x1b\\"
 COLOR = re.compile(r"\x1b\[38;2;[0-9;]*m")
 
 def lit(text, url):
-    """text with its link to url underlined and in the main color. nowplaying.sh's lit() does the same, so the row
-    stays lit when it draws it again."""
+    """text with its link to url underlined and in the main color. An icon (one character, with a space after it in
+    the link or right after it) keeps its color, and is underlined in the accent color: with that space, as kitty
+    draws it over both cells, unless it fits in one. nowplaying.sh's lit() does the same, so the row stays lit when
+    it draws it again."""
     start = OSC8 + url + ST; a = text.find(start)
     if not url or a < 0: return text
     a += len(start); b = text.find(OSC8 + ST, a)
     if b < 0: return text
+    e = b + len(OSC8 + ST); icon = re.fullmatch(r"( ?)(\S)( ?)", text[a:b])
+    if icon and (icon.group(3) or text[e:e + 1] == " "):
+        g = icon.group(2); one = g in NARROW
+        if icon.group(3): return text[:a] + icon.group(1) + UL + g + (NOUL + " " if one else " " + NOUL) + text[b:]
+        return text[:a] + UL + g + (NOUL + text[b:] if one else text[b:e] + " " + NOUL + text[e + 1:])
     before = COLOR.findall(text[:a]); back = before[-1] if before else "\x1b[39m"
     return text[:a] + "\x1b[4m" + M + text[a:b] + "\x1b[24m" + back + text[b:]
 
 hover = [0, ""]      # the text row and link under the mouse
+shape = [""]         # the mouse pointer: kitty's own, or the hand
 
 def point(x, y):
-    """Lights the link under the mouse in the text rows (the audio apps, the track's title, artist and album)."""
+    """Lights the link under the mouse in the text rows (the audio apps, the track's title, artist and album) and
+    the icons at the top, and shows the hand over whatever can be clicked (not the volume and progress bars)."""
     geom()                                        # where the text is now: it moves with the record
-    url = "" if y <= 1 or y >= CTRL else load(y).get(x, "")      # (row 1: the icons)
-    if url.startswith(("musicviz://vol/", "musicviz://seek/", "musicviz://spinback/")): url = ""
+    link = load(y).get(x, "") if y >= 1 else ""
+    hand = "pointer" if link and not link.startswith(("musicviz://vol/", "musicviz://seek/")) else ""
+    if hand != shape[0]: shape[0] = hand; put(f"\x1b]22;{hand}\x1b\\".encode())
+    url = "" if y < 1 or (y >= CTRL and y != VOL) else link      # (the progress bar's row: not lit)
+    if url.startswith(("musicviz://vol/", "musicviz://seek/")): url = ""
     if [y if url else 0, url] == hover: return
     old = hover[0]; hover[:] = [y if url else 0, url]
     try:
@@ -117,7 +133,8 @@ def point(x, y):
     for r in {old, hover[0]} - {0}:
         try: text = open(os.path.join(RUN, f"row{r}"), encoding="utf-8").read()
         except (OSError, UnicodeDecodeError): continue
-        put(f"\x1b[{r};{TX}H\x1b[K{lit(text, url) if r == hover[0] else text}".encode())
+        shown = lit(text, url) if r == hover[0] else text
+        put((f"\x1b[{r};{CX}H{shown}" if r == VOL else f"\x1b[{r};{TX}H\x1b[K{shown}").encode())      # (the buttons: not over the volume)
 
 def param(url, name):
     return urllib.parse.parse_qs(url.partition("?")[2]).get(name, [""])[0]
@@ -437,7 +454,7 @@ def main():
             buf = buf[last:][-64:]
     finally:
         try:
-            os.write(tty, b"\x1b[?1003l\x1b[?1002l\x1b[?1016l")
+            os.write(tty, b"\x1b]22;\x1b\\\x1b[?1003l\x1b[?1002l\x1b[?1016l")
             termios.tcsetattr(tty, termios.TCSANOW, old)
         except (OSError, termios.error): pass      # terminal already closed
         record.deck.release(); record.deck.stop()
