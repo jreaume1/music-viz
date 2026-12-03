@@ -313,14 +313,16 @@ class Form:
             colour = "\x1b[38;2;243;139;168m" if self.message and not self.asking else (D if not self.asking else "")
             put(y + 1 + n, f"   {colour}{line}{R}")
         # the buttons
-        bx, bline = 3, ""
+        # the buttons, centred: 3 cells between them
+        width = sum(len(t) + 4 for t, _ in self.buttons) + 3 * (len(self.buttons) - 1)
+        bx, bline = max(0, (cols - width) // 2), ""
         for n, (text, act) in enumerate(self.buttons):
             on = self.focus == len(self.items) + n
             t = f"[ {text} ]"
             bline += (f"{M}\x1b[7m{t}\x1b[27m{R}" if on else f"{A}{t}{R}") + "   "
             self.hits.append((rows - 1, bx, bx + len(t), ("button", n)))
             bx += len(t) + 3
-        put(rows - 1, "   " + bline)
+        put(rows - 1, " " * max(0, (cols - width) // 2) + bline)
         # an open selection box, over the form under its setting
         if self.menu:
             opts, hi, sc = self.menu
