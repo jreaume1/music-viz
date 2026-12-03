@@ -6,7 +6,7 @@ exec 2>>"${XDG_CACHE_HOME:-$HOME/.cache}/music-viz/click.log"; echo "$(date +%T)
 #   musicviz://ctl/<player>?cmd=previous|play-pause|next
 #   musicviz://seek/<player>?pos=<seconds>
 #   musicviz://vol/<player>?pct=<0-100>&site=<sc|yt|>
-#   musicviz://launch/spotify|soundcloud|youtube|elisa|browser   (browser: see browser.py)
+#   musicviz://launch/<source>              a source's button (sources.py; browser: see browser.py)
 #   musicviz://pop/toggle|close
 #   musicviz://view/player|visualizer       only show that half of the panel (again: both)
 #   musicviz://theme/<name>                  switch the running panel to that theme, and keep it (visualizer.py)
@@ -55,12 +55,12 @@ run=${XDG_RUNTIME_DIR:-/tmp}/music-viz-panel
 
 case $action in
   ctl)    # transport buttons
-    cmd=$(param cmd)
+    cmd=$(param cmd); : > "$run/acted"      # (a paused track you're using stays: nowplaying.sh)
     case $cmd in previous|next|play-pause) playerctl -p "$player" "$cmd" ;; esac ;;
   seek)   # progress bar click: jump to <pos> seconds
     pos=$(param pos)
     if [[ $pos =~ ^[0-9]+$ ]]; then
-      playerctl -p "$player" position "$pos"
+      playerctl -p "$player" position "$pos"; : > "$run/acted"
       # tell the panel (it estimates SoundCloud progress itself)
       echo "$pos" > "${XDG_CACHE_HOME:-$HOME/.cache}/music-viz/seek-$player"
     fi ;;
@@ -102,14 +102,20 @@ case $action in
       exit
     fi
     exec python3 -I "$D/pin.py" toggle ;;
-  launch) # idle-screen buttons: start (or bring forward) a music source
-    case $player in
-      spotify)
-        if pgrep -f 'com.spotify.Client|/spotify( |$)' >/dev/null && busctl --user list | grep -q org.mpris.MediaPlayer2.spotify; then
+  launch) # idle-screen buttons: start (or bring forward) a music source (sources.py: what its button does)
+    how=$(python3 -I "$D/sources.py" get "$player" open 2>/dev/null); [[ -n $how ]] || how=$player
+    read -r kind arg cls2 <<<"$how"
+    case $kind in
+      spotify)   # the desktop app, running or started; the web player only if that's the Spotify you're using
+        if pgrep -f 'com.spotify.Client|/spotify( |$)|Spotify.app' >/dev/null && busctl --user list 2>/dev/null | grep -q org.mpris.MediaPlayer2.spotify; then
           exec "$D/focus-app.sh" spotify
         fi
-        "$D/focus-tab.py" spotify && exit      # its web player
-        if command -v spotify >/dev/null; then setsid -f spotify >/dev/null 2>&1; else setsid -f flatpak run com.spotify.Client >/dev/null 2>&1; fi ;;
+        python3 -I "$D/focus-tab.py" --using spotify-web && "$D/focus-tab.py" spotify-web && exit      # (playing, or paused there)
+        if command -v spotify >/dev/null; then setsid -f spotify >/dev/null 2>&1; sleep 1; exec "$D/focus-app.sh" spotify
+        elif command -v flatpak >/dev/null && flatpak info com.spotify.Client >/dev/null 2>&1; then
+          setsid -f flatpak run com.spotify.Client >/dev/null 2>&1; sleep 1; exec "$D/focus-app.sh" spotify; fi
+        "$D/focus-tab.py" spotify-web && exit      # no desktop app: the web player
+        exec python3 -I "$D/browser.py" open https://open.spotify.com/ ;;
       soundcloud)   # its tab, else open the last played track's page; the panel shows its details
         "$D/focus-tab.py" soundcloud && exit
         [[ $(curl -fs --max-time 0.5 "http://127.0.0.1:8974/alive?ch=sc") == 1 ]] && exec python3 -I "$D/browser.py" focus soundcloud
@@ -121,6 +127,18 @@ case $action in
       browser|firefox) exec python3 -I "$D/browser.py" open ;;      # (firefox: the panel of an older version)
       youtube)    "$D/focus-tab.py" youtube && exit
                   exec python3 -I "$D/browser.py" open https://www.youtube.com/ ;;
+      site)       # a web player: its tab, else its page
+        "$D/focus-tab.py" "$player" && exit
+        [[ $arg =~ ^https://[A-Za-z0-9.-]+(/|$) ]] && exec python3 -I "$D/browser.py" open "$arg" ;;
+      app)        # an app: brought forward, started first if it isn't running (macOS: its bundle id)
+        if [[ $OSTYPE == darwin* ]]; then
+          if [[ $arg == *.* ]]; then exec open -b "$arg"; else exec open -a "$arg"; fi
+        fi
+        command -v "$arg" >/dev/null || exit 1
+        pgrep -x "${arg##*/}" >/dev/null || { setsid -f "$arg" >/dev/null 2>&1; sleep 0.8; }
+        exec "$D/focus-app.sh" "${cls2:-${arg##*/}}" ;;
+      command)    # anything: the rest of the line, as written in the .source file
+        setsid -f bash -c "${how#command}" >/dev/null 2>&1 ;;
     esac ;;
   reveal) # local file -> show it in Dolphin; folder (trailing /) -> open it
     path=$(param path)

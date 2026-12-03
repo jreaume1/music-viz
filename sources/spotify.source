@@ -1,0 +1,8 @@
+# Spotify: the desktop app. Its button brings the app forward, or starts it; its web player only when that's the
+# Spotify you're using (playing or paused in your browser). Add spotify-web for a button of the web player's own.
+name = Spotify
+icon = 
+color = #1db954
+row = streaming
+open = spotify
+players = spotify

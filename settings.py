@@ -20,8 +20,11 @@ LINE = "\u2500"
 DEFAULTS = {"width": "1008", "height": "490", "theme": "default", "font": "FiraCode Nerd Font", "font_size": "12",
             "opacity": "0.6", "browser": "default", "hints": "on", "background": "#202020", "foreground": "#dddddd",
             "main_color": "#ff5ef1", "accent_color": "#5ef1ff", "dim_color": "#78788c", "off_color": "#626271",
-            "bar_colors": "#5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a", "label_colors": "#bd5eff #5ef1ff"}
-LOOK = ("background", "foreground", "main_color", "accent_color", "dim_color", "off_color", "bar_colors", "label_colors")
+            "bar_colors": "#5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a", "label_colors": "#bd5eff #5ef1ff",
+            "hint_color": "#bd5eff", "sources": "spotify soundcloud youtube elisa browser", "brand_colors": "on"}
+if MAC: DEFAULTS["sources"] = "spotify soundcloud youtube music browser"      # (as sources.py)
+LOOK = ("background", "foreground", "main_color", "accent_color", "dim_color", "off_color", "bar_colors", "label_colors",
+        "hint_color")
 
 # group, key, label, kind, explanation (shown under the form, and written above the setting in the config)
 FIELDS = [
@@ -50,6 +53,13 @@ FIELDS = [
      "A line under the track that suggests the music-viz browser script while YouTube or SoundCloud plays without it, "
      "or the Spicetify extension while Spotify plays without it. Clicking it opens a page that explains what they "
      "add. It goes away by itself once they're set up."),
+    ("Sources", "sources", "Source buttons", "text",
+     "The buttons under \"Nothing playing\", in order, separated by spaces (on a Mac, music is the Music app). Apps that aren't installed are left out. Web players you can add: "
+     "spotify-web, apple-music, tidal, amazon-music, pandora, iheartradio. Your own go in "
+     "~/.config/music-viz/sources, as <name>.source files: copy one of /usr/share/music-viz/sources to start from."),
+    ("Sources", "brand_colors", "Brand colors", "toggle",
+     "Each source's button and the source under the track in its own color: green for Spotify, orange for "
+     "SoundCloud, red for YouTube. Off: in the theme's accent color, like the other buttons."),
     ("Colors", "background", "Background", "color", "The panel's background color."),
     ("Colors", "foreground", "Plain text", "color", "The color of plain text, such as the time under the record."),
     ("Colors", "main_color", "Titles and bars", "color",
@@ -62,8 +72,10 @@ FIELDS = [
      "The visualizer's colors, from the bottom to the top: six of them, separated by spaces."),
     ("Colors", "label_colors", "Record label", "colors2",
      "The record's label when the song has no cover art: a gradient of two colors, from the top to the bottom."),
+    ("Colors", "hint_color", "Setup hints", "color",
+     "The line under the track that suggests the browser script or the Spotify extension."),
 ]
-GROUPS = {"Window": "", "Look": "", "Browser": "",
+GROUPS = {"Window": "", "Look": "", "Browser": "", "Sources": "",
           "Colors": "Each one comes from the theme unless you set it here. Clear one to go back to the theme's."}
 
 def valid(k, v):
@@ -77,6 +89,7 @@ def valid(k, v):
         "theme": lambda: re.fullmatch(r"[A-Za-z0-9_-]+", v),
         "browser": lambda: re.fullmatch(r"default|auto|firefox|librewolf|zen|chrome|chromium|brave|edge|vivaldi|opera|safari|arc", v),
         "toggle": lambda: v in ("on", "off"),
+        "text": lambda: v == "" or re.fullmatch(r"[a-z0-9][a-z0-9_-]*(\s+[a-z0-9][a-z0-9_-]*)*", v),
         "color": lambda: re.fullmatch(HEX, v),
         "colors6": lambda: re.fullmatch(rf"{HEX}( +{HEX}){{5}}", v),
         "colors2": lambda: re.fullmatch(rf"{HEX} +{HEX}", v),
@@ -390,7 +403,8 @@ class Form:
                             "color": "That needs to be a color written as # and six hex digits, such as #ff5ef1. Empty: the theme's.",
                             "colors6": "That needs six colors such as #5ef1ff, separated by spaces. Empty: the theme's.",
                             "colors2": "That needs two colors such as #bd5eff, separated by a space. Empty: the theme's.",
-                            "font": "Type the name of a font, such as FiraCode Nerd Font."}[f[3]]
+                            "font": "Type the name of a font, such as FiraCode Nerd Font.",
+                            "text": "Names of sources, separated by spaces, such as spotify youtube tidal browser."}[f[3]]
 
     def pick(self, n):
         opts = self.menu[0]; f = self.field(); self.menu = None

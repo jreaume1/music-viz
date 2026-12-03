@@ -1,0 +1,7 @@
+# Pandora's web player, in your browser
+name = Pandora
+icon = 󰐹
+color = #3668ff
+row = streaming
+open = site https://www.pandora.com/
+sites = www.pandora.com pandora.com

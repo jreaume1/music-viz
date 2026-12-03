@@ -1,0 +1,7 @@
+# Apple Music, the app on macOS: your own music. Hidden when it isn't installed
+name = Music
+icon = 
+color = #fa2d48
+row = apps
+open = app com.apple.Music
+players = music

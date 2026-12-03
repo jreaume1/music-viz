@@ -16,9 +16,10 @@ choice=${XDG_STATE_HOME:-$HOME/.local/state}/music-viz/theme      # picked with 
 declare -A c=([width]=1008 [height]=490 [font]="FiraCode Nerd Font" [font_size]=12 [opacity]=0.6
   [background]=#202020 [foreground]=#dddddd [main_color]=#ff5ef1 [accent_color]=#5ef1ff [dim_color]=#78788c
   [off_color]=#626271 [bar_colors]="#5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a"
-  [label_colors]="#bd5eff #5ef1ff" [theme]=default [browser]=default [hints]=on)
+  [label_colors]="#bd5eff #5ef1ff" [hint_color]=#bd5eff [theme]=default [browser]=default [hints]=on
+  [sources]="" [brand_colors]=on)
 declare -A def=(); for k in "${!c[@]}"; do def[$k]=${c[$k]}; done      # (for --themes)
-LOOK=" font font_size opacity background foreground main_color accent_color dim_color off_color bar_colors label_colors "
+LOOK=" font font_size opacity background foreground main_color accent_color dim_color off_color bar_colors label_colors hint_color "
 hex='#[0-9A-Fa-f]{6}'
 valid() {   # $1=key $2=value
   case $1 in
@@ -27,7 +28,8 @@ valid() {   # $1=key $2=value
     opacity)      [[ $2 =~ ^(0([.][0-9]+)?|1([.]0+)?)$ ]] ;;
     font)         [[ -n $2 ]] ;;
     theme)        [[ $2 =~ ^[A-Za-z0-9_-]+$ ]] ;;
-    hints)        [[ $2 =~ ^(on|off)$ ]] ;;
+    hints|brand_colors) [[ $2 =~ ^(on|off)$ ]] ;;
+    sources)      [[ $2 =~ ^[a-z0-9][a-z0-9_-]*([[:space:]]+[a-z0-9][a-z0-9_-]*)*$ ]] ;;
     browser)      [[ $2 =~ ^(default|auto|firefox|librewolf|zen|chrome|chromium|brave|edge|vivaldi|opera|safari|arc)$ ]] ;;
     bar_colors)   [[ $2 =~ ^$hex(\ +$hex){5}$ ]] ;;
     label_colors) [[ $2 =~ ^$hex\ +$hex$ ]] ;;
@@ -107,9 +109,9 @@ rgb() { printf '%d;%d;%d' "0x${1:1:2}" "0x${1:3:2}" "0x${1:5:2}"; }   # #rrggbb 
 # theme while running. Then visualizer.py's and cava's config.
 colors() {
   mkdir -p "$cache"
-  export MUSICVIZ_MAIN MUSICVIZ_ACCENT MUSICVIZ_DIM MUSICVIZ_OFF MUSICVIZ_LABEL MUSICVIZ_VOLBAR MUSICVIZ_SEEKBAR MUSICVIZ_CAVA MUSICVIZ_THEME
+  export MUSICVIZ_MAIN MUSICVIZ_ACCENT MUSICVIZ_DIM MUSICVIZ_OFF MUSICVIZ_HINT MUSICVIZ_LABEL MUSICVIZ_VOLBAR MUSICVIZ_SEEKBAR MUSICVIZ_CAVA MUSICVIZ_THEME
   MUSICVIZ_MAIN=$(rgb "${c[main_color]}") MUSICVIZ_ACCENT=$(rgb "${c[accent_color]}") MUSICVIZ_DIM=$(rgb "${c[dim_color]}")
-  MUSICVIZ_OFF=$(rgb "${c[off_color]}")
+  MUSICVIZ_OFF=$(rgb "${c[off_color]}") MUSICVIZ_HINT=$(rgb "${c[hint_color]}")
   read -ra lab <<< "${c[label_colors]}"; MUSICVIZ_LABEL="${lab[0]}-${lab[1]}"   # the record's label with no cover
   MUSICVIZ_VOLBAR=$cache/volbar-${c[main_color]:1}-${c[dim_color]:1}   # pictures of the bars, per color pair
   MUSICVIZ_SEEKBAR=$cache/seekbar-${c[main_color]:1}-${c[dim_color]:1}
@@ -117,7 +119,7 @@ colors() {
   read -ra bars <<< "${c[bar_colors]}"; local edit=() i v
   for i in "${!bars[@]}"; do edit+=(-e "s/^gradient_color_$((i + 1)) = .*/gradient_color_$((i + 1)) = '${bars[i]}'/"); done
   sed "${edit[@]}" "$share/cava.conf" > "$MUSICVIZ_CAVA.tmp" && mv "$MUSICVIZ_CAVA.tmp" "$MUSICVIZ_CAVA"
-  for v in MAIN ACCENT DIM OFF LABEL VOLBAR SEEKBAR CAVA THEME; do v=MUSICVIZ_$v; printf '%s=%s\n' "$v" "${!v}"; done > "$cache/colors.tmp"
+  for v in MAIN ACCENT DIM OFF HINT LABEL VOLBAR SEEKBAR CAVA THEME; do v=MUSICVIZ_$v; printf '%s=%s\n' "$v" "${!v}"; done > "$cache/colors.tmp"
   mv "$cache/colors.tmp" "$cache/colors"      # last: the scripts take it from here
 }
 colors
@@ -133,6 +135,9 @@ export MUSICVIZ_LAUNCHER; MUSICVIZ_LAUNCHER=$(readlink -f "$0")      # for the t
 export MUSICVIZ_RESTART=${MUSICVIZ_RESTART:-$MUSICVIZ_LAUNCHER}       # what the settings start again (settings.sh)
 export MUSICVIZ_BROWSER=${c[browser]}      # the browser for the panel's buttons (browser.py)
 export MUSICVIZ_HINTS=${c[hints]}          # off: no hint about the browser scripts (nowplaying.sh)
+export MUSICVIZ_SOURCES=${c[sources]}      # the source buttons, in order ("": the default ones, sources.py)
+export MUSICVIZ_BRAND=${c[brand_colors]}   # off: the sources in the theme's accent color, not their own
+export MUSICVIZ_SHARE=$share               # (where sources.py finds the built-in sources)
 
 # KDE Plasma: the panel gets its pop-out button, and always starts and ends put back
 export MUSICVIZ_POP=""

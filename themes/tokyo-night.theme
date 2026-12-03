@@ -7,3 +7,4 @@ dim_color = #565f89
 off_color = #474e70
 bar_colors = #7dcfff #7aa2f7 #9d7cd8 #bb9af7 #f7768e #ff9e64
 label_colors = #7aa2f7 #bb9af7
+hint_color = #e0af68

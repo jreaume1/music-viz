@@ -7,7 +7,6 @@ IFS=$'\t' read -r _ BNAME BICON BPLAYER < <(python3 -I "$DIR/browser.py" which 2
 BNAME=${BNAME:-Browser} BICON=${BICON:-$'\uf0ac'} BPLAYER=${BPLAYER%%.*}
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz; mkdir -p "$CACHE"
 B=$'\e[1m'; R=$'\e[0m'
-own=Elisa; [[ $OSTYPE == darwin* ]] && own=Music      # the button for music of your own
 PAUSE_IDLE=15      # seconds paused before the panel falls back to the "Nothing playing" view
 TX=18 CTRL=8                                  # text column; row of the volume, controls and progress bar (see fit)
 # no line wrapping: a row too long for the pane is cut off at its edge, instead of going on at the start of the next
@@ -31,6 +30,7 @@ theme() {
   local a=${MUSICVIZ_ACCENT:-94;241;255}; UL=$'\e[4m\e[58:2::'${a//;/:}m      # an icon under the mouse: underlined in the accent color
   C=$'\e[38;2;'${MUSICVIZ_ACCENT:-94;241;255}m; M=$'\e[38;2;'${MUSICVIZ_MAIN:-255;94;241}m; D=$'\e[38;2;'${MUSICVIZ_DIM:-120;120;140}m
   OFF=$'\e[38;2;'${MUSICVIZ_OFF:-98;98;113}m      # buttons that can't be used now
+  H=$'\e[38;2;'${MUSICVIZ_HINT:-189;94;255}m      # the hints about the browser script and the Spotify extension
   LABEL=${MUSICVIZ_LABEL:-#bd5eff-#5ef1ff}      # the label of a record without a cover (make-record.sh): one record per theme
   IDLE=$CACHE/idle; [[ $LABEL != "#bd5eff-#5ef1ff" ]] && IDLE=$CACHE/idle-${LABEL//[#]/}
   SEEKBAR=${MUSICVIZ_SEEKBAR:-$CACHE/seekbar}
@@ -39,6 +39,25 @@ theme() {
     if [[ -n ${1-} ]]; then python3 "$DIR/make-volbar.py" "$VOLBAR" 2>/dev/null & else python3 "$DIR/make-volbar.py" "$VOLBAR" 2>/dev/null; fi
   fi; }
 theme
+# The music sources (sources.py): the buttons under "Nothing playing" (the sources setting), and the name, icon and brand
+# color of the source line under a track. S_ALL: every source known, the ones in the menu first
+declare -A S_NAME=() S_ICON=() S_COL=() S_ROW=() S_SITES=() S_PLAYERS=(); S_ALL=() S_MENU=()
+while IFS=$'\x1f' read -r id nm ic col row sites players shown; do
+  [[ -n $id ]] || continue
+  S_ALL+=("$id"); S_NAME[$id]=$nm S_ICON[$id]=$ic S_COL[$id]=$col S_ROW[$id]=$row S_SITES[$id]=$sites S_PLAYERS[$id]=$players
+  [[ $shown == 1 ]] && S_MENU+=("$id")
+done < <(python3 -I "$DIR/sources.py" list "${MUSICVIZ_SOURCES-}" 2>/dev/null)
+((${#S_ALL[@]})) || S_MENU=(spotify soundcloud youtube elisa browser)      # (sources.py missing: as before)
+brand() {   # REPLY: the color of source $1 (brand_colors = off, or none of its own: "")
+  REPLY=""; [[ ${MUSICVIZ_BRAND:-on} != off && -n ${S_COL[$1]-} ]] && REPLY=$'\e[38;2;'${S_COL[$1]}m; return 0; }
+source_of() {   # REPLY: the source that $1 (a page, or "") playing in player $2 (playerctl's name, up to the first dot) is
+  local id h host=""; [[ $1 =~ ^https?://([A-Za-z0-9.-]+) ]] && host=${BASH_REMATCH[1],,}
+  if [[ -n $host ]]; then for id in "${S_ALL[@]}"; do for h in ${S_SITES[$id]}; do [[ $host == "$h" ]] && { REPLY=$id; return 0; }; done; done; fi
+  for id in "${S_ALL[@]}"; do for h in ${S_PLAYERS[$id]}; do [[ $2 == "$h" ]] && { REPLY=$id; return 0; }; done; done
+  REPLY=""; }
+src_label() {   # REPLY: the icon and name on source $1's button
+  local nm=${S_NAME[$1]-} ic=${S_ICON[$1]-}; [[ $1 == browser ]] && { nm=${nm:-$BNAME}; ic=${ic:-$BICON}; }
+  REPLY="${ic:-$''} ${nm:-${1^}}"; }
 wake() { [[ -n ${NAP-} ]] && echo >&"$NAP"; }      # ends a nap at once (bash would carry on with it after the trap)
 redraw=1; trap 'redraw=1; wake' WINCH      # taken into fresh when a pass starts, so that a resize during one counts for the next
 poke=0; trap 'poke=1; wake' USR1           # musicviz-url.sh: the view changed, the icons show it at once
@@ -78,7 +97,7 @@ scroll() {
   printf '%s' "${t:off:w}"
 }
 LAST=$CACHE/last-player; last_p=""; [[ -f $LAST ]] && read -r last_p < "$LAST"      # survives restarts
-rec_of=""; rec_since=0; rec_held=""; rec_sync=0; tick=0; last_title=""; paused_key=""; paused_since=0; est_key=""; est_ms=0; est_last=""; hold_key=""
+rec_of=""; rec_since=0; rec_held=""; rec_sync=0; tick=0; last_title=""; est_key=""; est_ms=0; est_last=""; hold_key=""
 fmt() { local s=${1%.*}; s=${s:-0}      # 3:47, from an hour on 2:37:47
   if ((s >= 3600)); then printf '%d:%02d:%02d' $((s/3600)) $((s/60%60)) $((s%60)); else printf '%d:%02d' $((s/60)) $((s%60)); fi; }
 len_of() { local s=${1//$'\e]8;;'*([!$'\e'])$'\e\\'/}; s=${s//$'\e['*([0-9;])m/}; REPLY=${#s}; }   # without links and colors
@@ -89,7 +108,7 @@ row() {   # print a text row beside the record, centered (but the icon in row 1)
   save "row$n" "$s"; lit "$s"; printf '\e[%d;%dH\e[K%s' "$n" "$TX" "$REPLY"; ((n == CTRL - 1)) && tip; return 0; }
 NOUL=$'\e[24m\e[59m'
 NARROW=$''      # icons no wider than a cell (in FiraCode Nerd Font): kitty draws them in one, not two
-lit() {   # $1 with the link under the mouse underlined and in the main color, as panel-mouse.py's lit() draws it
+lit() {   # $1 with the link under the mouse underlined in its own color, as panel-mouse.py's lit() draws it
   # (an icon, one character with a space after it in the link or right after it, keeps its color: it's underlined in
   # the accent color, with that space as kitty draws it over both cells, unless it fits in one)
   local h="" open pre rest back=$'\e[39m' end=$'\e]8;;\e\\' in after g s1="" s3=""
@@ -105,8 +124,8 @@ lit() {   # $1 with the link under the mouse underlined and in the main color, a
     else REPLY=$pre$open$UL$g$end" "$NOUL${after:1}; fi
     return 0
   fi
-  [[ $pre == *$'\e[38;2;'* ]] && { back=${pre##*$'\e[38;2;'}; back=$'\e[38;2;'${back%%m*}m; }
-  REPLY=$pre$open$'\e[4m'$M${rest%%"$end"*}$'\e[24m'$back$end${rest#*"$end"}; }
+  # text: underlined in its own color (59: the text's color, whatever an icon set before), the color left as it is
+  REPLY=$pre$open$'\e[4m\e[59m'${rest%%"$end"*}$'\e[24m'$end${rest#*"$end"}; }
 ctl() {   # $1 = buttons, level with the volume; $2 = time, progress bar and length, above them
   local c=$((BX + G / 2)) n; ((c > VX - 9)) && c=$((VX - 9))      # clear of the volume
   c=$((c - 3 * SB))      # (play stays in the middle)
@@ -278,6 +297,11 @@ keep_pos() {   # $1 = length the browser gave; changes pos (read at $pos_at) if 
   if [[ -n $sk_ms ]]; then kp_ms=$sk_ms; sk_ms=""; [[ $st == Playing ]] && kp_ms=$((kp_ms + pos_at - sk_at)); fi
   [[ $len =~ ^[0-9]+$ ]] && ((kp_ms > len / 1000)) && kp_ms=$((len / 1000))
   printf -v pos '%d.%03d' $((kp_ms / 1000)) $((kp_ms % 1000)); }
+act_p="" act_title="" act_at=0 act_host=""      # what played last, when, and on which site (see the loop)
+host_of() { REPLY=""; [[ $1 =~ ^https?://([A-Za-z0-9.-]+) ]] && REPLY=${BASH_REMATCH[1],,}; printf '%s' "$REPLY"; }
+is_browser() { [[ ${1%%.*} =~ ^(firefox|chrom|brave|librewolf|zen|google-chrome|microsoft-edge|vivaldi|opera|safari|plasma-browser-integration) ]]; }
+same_track() {   # $1 and $2 the same track, as a browser may tell it: "<title>", "<title> - YouTube", "Stream <title> by ..."
+  [[ -n $1 && -n $2 ]] && [[ $1 == "$2" || $1 == *"$2"* || $2 == *"$1"* ]]; }
 pick_player() {   # the one playing, else always the one that played last (if it's still open)
   local p s paused="" last=""
   for p in $(playerctl -l 2>/dev/null); do
@@ -329,7 +353,7 @@ place_() { # $1 = image file or "" to clear
 painted=0      # what the last pass drew, which repaint can draw again: 1 a track, 2 nothing playing (0: neither)
 repaint() {   # resized: it all where it goes now, from what the last pass found (it looks again right after)
   case $painted in
-    1) widest "$title" "$artist" "$album" "$pl_name" "$sname" "${hint_txt-}"; beside "$REPLY"
+    1) widest "$title" "$artist" "$album" "$pl_name" "$sdisp" "${hint_txt-}"; beside "$REPLY"
        place "$img"; volrow "$vol_line" "$vpic"; draw_info; time_bar again ;;
     2) idle_paint ;;
   esac; }
@@ -347,9 +371,9 @@ look() {   # the record to show for now: $img
 SC_LAST=$CACHE/sc-last SC_LOAD=$CACHE/sc-load; sc_saved=""
 sc_last_view() {   # after the SoundCloud button is clicked: show the last track, paused
   [[ -f $SC_LOAD && -s $SC_LAST ]] || return 1
-  # keep showing while Firefox is up (20 s grace for it to start)
-  if (( EPOCHSECONDS - $(stat -c %Y "$SC_LOAD") > 20 )) && ! pgrep -x firefox >/dev/null; then
-    rm -f "$SC_LOAD"; return 1; fi
+  # only while SoundCloud is on its way: 30 s at most, not as long as the browser is open (that kept it there, and
+  # brought it back whenever a tab closed with nothing playing)
+  if (( EPOCHSECONDS - $(stat -c %Y "$SC_LOAD") > 30 )); then rm -f "$SC_LOAD"; return 1; fi
   local f t a al tu au alu r d bw k
   mapfile -t f < "$SC_LAST"
   t=${f[0]} a=${f[1]} al=${f[2]} tu=${f[3]} au=${f[4]} alu=${f[5]} r=${f[6]} d=${f[7]}
@@ -364,8 +388,11 @@ sc_last_view() {   # after the SoundCloud button is clicked: show the last track
     else row 4 "${D}"$''"  "$'—'"${R}"; fi
     nap 0.25; tick=$((tick + 1)); woken && break
   done
-  row 5 "${D}$(link "musicviz://focus/firefox?hint=soundcloud" $''"  SoundCloud · last played")${R}"
-  row 6 "${D}"$''"  ${C}$(link musicviz://launch/spotify $''" Spotify")    $(link musicviz://launch/youtube $''" YouTube")${R}"
+  brand soundcloud; row 5 "${REPLY:-$D}$(link "musicviz://focus/firefox?hint=soundcloud" $''"  SoundCloud · last played")${R}"
+  local id more=""      # the other streaming buttons (the sources setting), to go somewhere else instead
+  for id in "${S_MENU[@]}"; do [[ $id != soundcloud && ${S_ROW[$id]-} != apps ]] || continue
+    brand "$id"; more+="${more:+    }${REPLY:-$C}"; src_label "$id"; more+=$(link "musicviz://launch/$id" "$REPLY"); done
+  row 6 "${D}"$'\uf144'"  $more${R}"
   volrow ""
   local total="-:--"; [[ $d =~ ^[0-9]+$ ]] && total=$(fmt "$d")
   barw ${#total}
@@ -384,11 +411,22 @@ while :; do
   title=""; [[ -n $p ]] && title=$(playerctl -p "$p" metadata title 2>/dev/null)
   as_told=$title
 
-  # paused (or stopped) for longer than PAUSE_IDLE -> show the idle view instead
+  # What isn't playing stays only as long as it was playing a moment ago (Elisa's way: stopped, it says so and is gone):
+  #  - stopped: the idle view at once
+  #  - paused: the track that played last (act_*), for PAUSE_IDLE after it stopped playing, or after a button of the panel
+  #    was used on it ($RUN/acted, musicviz-url.sh). Not counted again when a browser or Spotify changes the title
+  #  - anything else: a browser's other tab, which its player shows once the tab that played is closed; another app that
+  #    was paused all along. Those aren't playing, so the idle view at once (only when the panel starts: what's paused)
   if [[ -n $p && -n $title ]]; then
-    if [[ ( -e $RUN/drag-rec && ! -s $RUN/empty ) || $(playerctl -p "$p" status 2>/dev/null) == Playing ]]; then paused_key=""
-    elif [[ $paused_key != "$p|$title" ]]; then paused_key="$p|$title"; paused_since=$SECONDS
-    elif ((SECONDS - paused_since >= PAUSE_IDLE)); then title=""; fi
+    pst=$(playerctl -p "$p" status 2>/dev/null)
+    [[ -e $RUN/acted ]] && { rm -f "$RUN/acted"; act_p=$p act_title=$title act_at=$SECONDS; }
+    if [[ ( -e $RUN/drag-rec && ! -s $RUN/empty ) || $pst == Playing ]]; then act_p=$p act_title=$title act_at=$SECONDS
+    elif [[ $p == "$act_p" ]] && ((SECONDS - act_at < 3)) &&
+         [[ $(host_of "$(playerctl -p "$p" metadata xesam:url 2>/dev/null)") == "$act_host" ]]; then :      # between two tracks
+    elif [[ $pst != Paused ]]; then title=""
+    elif [[ -z $act_p ]] && ((SECONDS < PAUSE_IDLE)); then act_p=$p act_title=$title act_at=$SECONDS      # (just started)
+    elif [[ $p != "$act_p" ]] || { is_browser "$p" && ! same_track "$title" "$act_title"; }; then title=""
+    elif ((SECONDS - act_at >= PAUSE_IDLE)); then title=""; fi
   fi
   if [[ -z $p || -z $title ]]; then
     save now ""; clear_seek; painted=0
@@ -401,20 +439,32 @@ while :; do
     fi
     lb() { printf '\e]8;;musicviz://launch/%s\e\\%s\e]8;;\e\\' "$1" "$2"; }   # launch buttons
     gap="    "
-    # bottom row: Elisa under Spotify, your browser under SoundCloud (padded to their 9 / 12 cells),
-    # then any other open player
-    printf -v bpad '%*s' $((12 - ${#BNAME} - 2 > 0 ? 12 - ${#BNAME} - 2 : 0)) ""
-    apps="$(lb elisa $'\uf001'" $own")  ${gap}$(lb browser "$BICON $BNAME")$bpad"
+    # the sources setting's buttons (sources.py), in their brand colors: streaming ones in the first row, apps (and any
+    # other open player) in the second, each column as wide as its widest button, so the two rows line up
+    rs=() ra=() cw=()
+    for id in "${S_MENU[@]}"; do [[ ${S_ROW[$id]-} == apps ]] && ra+=("$id") || rs+=("$id"); done
+    for ((i = 0; i < ${#rs[@]} || i < ${#ra[@]}; i++)); do cw[i]=0
+      for id in "${rs[i]-}" "${ra[i]-}"; do [[ -n $id ]] && src_label "$id" && ((${#REPLY} > cw[i])) && cw[i]=${#REPLY}; done
+    done
+    others=""      # open players no button stands for
     for q in $(playerctl -l 2>/dev/null); do
       n=${q%%.*}; [[ " $seen " == *" $n "* ]] && continue; seen+=" $n"
       [[ $n == "$BPLAYER" ]] && continue                 # the browser's button already is one
-      case $n in spotify|"${own,,}") continue ;;        # these already have a button
-                 chromium) ic=$'\uf268' nm=Chromium ;; *) ic=$'\uf001' nm=$n ;; esac
-      apps+=$gap$(link "musicviz://focus/$q" "$ic $nm")
+      [[ $n == plasma-browser-integration ]] && continue # (a copy of what a browser plays: that browser is listed)
+      for id in "${S_MENU[@]}"; do [[ " ${S_PLAYERS[$id]-} " == *" $n "* ]] && continue 2; done      # has a button
+      case $n in chromium) ic=$'\uf268' nm=Chromium ;; *) ic=$'\uf001' nm=$n ;; esac
+      others+=$gap${C}$(link "musicviz://focus/$q" "$ic $nm")
     done; seen=""
+    buttons_of() {   # $1 = the name of an array of sources; $2 = more after them (padded up to that)
+      local -n ids=$1; local i out="" last=$((${#ids[@]} - 1)); REPLY=""
+      for i in "${!ids[@]}"; do
+        ((i)) && out+=$gap; brand "${ids[i]}"; out+=${REPLY:-$C}; src_label "${ids[i]}"
+        out+=$(lb "${ids[i]}" "$REPLY"); ((i < last)) || [[ -n $2 ]] && printf -v out '%s%*s' "$out" $((cw[i] - ${#REPLY})) ""
+      done
+      REPLY=$out$2; }
     # (a source that's already open is switched to, see musicviz-url.sh)
-    b3="${D}"$'\uf144'"  ${C}$(lb spotify $'\uf1bc'" Spotify")${gap}$(lb soundcloud $'\uf1be'" SoundCloud")${gap}$(lb youtube $'\uf16a'" YouTube")${R}"
-    b4="${D}"$'\uf2d0'"  ${C}${apps}${R}"
+    buttons_of rs ""; b3=""; [[ -n $REPLY ]] && b3="${D}"$'\uf144'"  $REPLY${R}"
+    buttons_of ra "$others"; b4=""; [[ -n $REPLY ]] && b4="${D}"$'\uf2d0'"  ${REPLY#"$gap"}${R}"
     # as wide as each other, so they stay lined up
     len_of "$b3"; n3=$REPLY; len_of "$b4"; n4=$REPLY
     ((n3 < n4)) && printf -v b3 '%s%*s' "$b3" $((n4 - n3)) ""
@@ -472,6 +522,7 @@ while :; do
       [[ -z $art ]] && art=$(playerctl -p plasma-browser-integration metadata mpris:artUrl 2>/dev/null)
     fi
   fi
+  [[ $st == Playing ]] && act_host=$(host_of "$url")
   # browsers sometimes report the tab's page title instead of the track metadata:
   #   "Stream <title> by <artist> | Listen online for free on SoundCloud", "<title> - YouTube"
   if [[ $title =~ ^Stream\ (.+)\ by\ (.+)\ \|\ Listen\ online\ for\ free\ on\ SoundCloud$ ]]; then
@@ -562,6 +613,11 @@ while :; do
     *chrom*)              sicon=$''; sname=Chromium ;;
     *)                    sicon=$''; sname=$src ;;
   esac
+  # shown as the source it is (sources.py): its name, icon and brand color ($sname stays what the rest goes by)
+  source_of "$url" "$src"; sid=$REPLY; sdisp=$sname; scol=$D
+  if [[ -n $sid ]]; then brand "$sid"; scol=${REPLY:-$D}
+    if [[ $url != file://* ]]; then [[ -n ${S_NAME[$sid]} ]] && sdisp=${S_NAME[$sid]}; [[ -n ${S_ICON[$sid]} ]] && sicon=${S_ICON[$sid]}; fi
+  fi
   # SoundCloud keeps reporting the song's details during ads; the userscript can see the ad
   if [[ $sname == SoundCloud ]] && ((!generic)) && [[ $(curl -fs --max-time 0.5 "http://127.0.0.1:8974/ad?ch=sc") == 1 ]]; then
     generic=1; title="Advertisement"; artist="Sponsored"; album=""; len=""; pos=""
@@ -718,7 +774,7 @@ while :; do
   fi
   [[ $t_url == file://* ]] && t_url=""
   # title/artist/album: long text ping-pongs side to side (see scroll())
-  widest "$title" "$artist" "$album" "$pl_name" "$sname" "${hint_txt-}"; n=$TX; beside "$REPLY"      # (the hint: as last time)
+  widest "$title" "$artist" "$album" "$pl_name" "$sdisp" "${hint_txt-}"; n=$TX; beside "$REPLY"      # (the hint: as last time)
   ((n == TX)) || place "$img"
   draw_info() {   # 2 title, 3 artist, 4 album, then the playlist (if any) and the source; $CTRL volume + controls
     local none="${D}"$'\u2014'"${R}" n=5
@@ -731,12 +787,12 @@ while :; do
     if [[ -n $pl_name ]]; then   # playlist above the source
       row $((n++)) "${D}$(link "$pl_url" $'\uf03a'"  $(scroll "$pl_name" $((w-3)))")${R}"
     fi
-    if [[ -n $hint ]] && ((n >= 6)); then row $((n++)) "$src_line   ${C}$(link "musicviz://help/$p" $'\uf05a')${R}"      # no room: just its icon
+    if [[ -n $hint ]] && ((n >= 6)); then row $((n++)) "$src_line   ${H}$(link "$help" $'\uf05a')${R}"      # no room: just its icon
     else row $((n++)) "$src_line"; [[ -n $hint ]] && row $((n++)) "$hint"; fi
     for ((; n < 7; n++)); do row $n ""; done
   }
   [[ $title != "$last_title" ]] && { tick=0; last_title=$title; }
-  src_line="${D}$(link "$focus_url" "${sicon}  ${sname}")${R}"
+  src_line="${scol}$(link "$focus_url" "${sicon}  ${sdisp}")${R}"      # (in its brand color)
   # volume slider: the playing app's own volume, click, drag or scroll it
   catchup; site=""; [[ $url =~ ^https?://([A-Za-z0-9.-]+) ]] && site=${BASH_REMATCH[1]}
   vol_line=""; vpic=""; vol=""; muted=""; vsrc=""; read -r vol muted vsrc < <("$DIR/volume.sh" get "$p" "$site")
@@ -784,7 +840,7 @@ while :; do
   fi
   if [[ -n $need ]]; then
     hint_txt="Add $need + $what ›"      # (widest adds the icon)
-    hint="$(link "$help" "${D}"$'\uf05a'"  Add ${C}$need${D} + $what ${C}›")${R}"
+    hint="${H}$(link "$help" $'\uf05a'"  Add $need + $what ›")${R}"      # (all of it in the hints' color, hint_color)
   fi
   volrow "$vol_line" "$vpic"
   draw_info; catchup

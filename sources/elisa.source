@@ -1,0 +1,7 @@
+# Elisa, KDE's music player: your own music. Hidden when it isn't installed
+name = Elisa
+icon = 
+color = #3daee9
+row = apps
+open = elisa
+players = elisa
