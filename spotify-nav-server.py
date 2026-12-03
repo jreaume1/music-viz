@@ -24,7 +24,8 @@
                 (YouTube), and its name if known. Needs an X-Music-Viz header, like /setvol
   /from?host=   -> those two, one per line, for the page /vol would take. Needs the header too
   /soundcloud-nav.user.js, /page-volume.user.js  -> the userscripts (Violentmonkey installs them)
-  /safari/soundcloud-nav.user.js, /safari/page-volume.user.js  -> the same for Safari's Userscripts (macOS)"""
+  /safari/soundcloud-nav.user.js, /safari/page-volume.user.js  -> the same for Safari's Userscripts (macOS)
+  /help         -> a page about them: what they add and how to install them (the panel's hint opens it)"""
 import os, re, threading, time, unicodedata, http.server, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 OK = {"": re.compile(r'^/((track|album|artist|playlist)/[A-Za-z0-9]{10,40}|collection/tracks)$'),
@@ -192,6 +193,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if u.path == "/playing": return self.reply(getplaying() if self.headers.get("X-Music-Viz") else "")
         if u.path == "/setvol":
             return self.reply(setvol(host, q.get("pct", [""])[0]) if self.headers.get("X-Music-Viz") else "")
+        if u.path == "/help":
+            return self.reply(open(os.path.join(HERE, "browser-scripts.html"), encoding="utf-8").read(), "text/html; charset=utf-8")
         if u.path in ("/soundcloud-nav.user.js", "/page-volume.user.js"):
             return self.reply(open(os.path.join(HERE, u.path[1:])).read(),
                               "text/javascript")

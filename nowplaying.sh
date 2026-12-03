@@ -129,16 +129,17 @@ beside() {   # text ($1 wide) in the middle of the panel, record to the left of 
   save geom "$g"; icon_row; }
 widest() {   # width of the longest of these lines, with their icons
   local s; REPLY=0; for s; do ((${#s} + 3 > REPLY)) && REPLY=$((${#s} + 3)); done; }
-icon_row() {   # top right: hide / show the visualizer, pop out / put back (pin.py), and close while it's pinned
-  local i="" n=0 c=$D
-  if [[ -n ${KITTY_LISTEN_ON-} ]]; then [[ -s $RUN/view ]] && c=$C; i="$c$(link musicviz://view/player $'\uf080')$D"; n=1; fi
+icon_row() {   # top right: hide / show the visualizer, pop out / put back (pin.py), settings (settings.sh), close while pinned
+  local i=() c=$D
+  if [[ -n ${KITTY_LISTEN_ON-} ]]; then [[ -s $RUN/view ]] && c=$C; i+=("$c$(link musicviz://view/player $'\uf080')$D"); fi
   if [[ -n ${MUSICVIZ_POP-} ]]; then
-    ((n)) && i+="   "
-    if [[ -e $RUN/popped ]]; then i+=$(link musicviz://pop/toggle $'\uf08d'); n=$((n + 1))
-    elif ((!PINNED)); then i+=$(link musicviz://pop/toggle $'\uf08e'); n=$((n + 1))
-    else i+="$(link musicviz://pop/toggle $'\uf08e')   $(link musicviz://pop/close $'\uf00d')"; n=$((n + 2)); fi
+    if [[ -e $RUN/popped ]]; then i+=("$(link musicviz://pop/toggle $'\uf08d')")
+    else i+=("$(link musicviz://pop/toggle $'\uf08e')"); fi
   fi
-  ((n)) && row 1 "$(printf '%*s' $((cols - TX + 1 - 4 * n)) '')${D}$i${R}"; return 0; }
+  i+=("$(link musicviz://settings/panel $'\uf013')")      # the gear, next to the cross
+  [[ -n ${MUSICVIZ_POP-} && ! -e $RUN/popped ]] && ((PINNED)) && i+=("$(link musicviz://pop/close $'\uf00d')")
+  local n=${#i[@]} all; printf -v all "%s   " "${i[@]}"; all=${all%   }
+  row 1 "$(printf '%*s' $((cols - TX + 1 - 4 * n)) '')${D}$all${R}"; return 0; }
 # volume slot: 16 cells to the right of the transport buttons ("" clears it)
 # $2 = volume whose picture goes over the bar, "" for none
 volrow() { [[ -e $RUN/drag-vol ]] && return; save vol "$1"
@@ -622,7 +623,8 @@ while :; do
     if [[ -n $pl_name ]]; then   # playlist above the source
       row $((n++)) "${D}$(link "$pl_url" $'\uf03a'"  $(scroll "$pl_name" $((w-3)))")${R}"
     fi
-    row $((n++)) "$src_line"
+    if [[ -n $hint ]] && ((n >= 6)); then row $((n++)) "$src_line   ${C}$(link "musicviz://help/$p" $'\uf05a')${R}"      # no room: just its icon
+    else row $((n++)) "$src_line"; [[ -n $hint ]] && row $((n++)) "$hint"; fi
     for ((; n < 7; n++)); do row $n ""; done
   }
   [[ $title != "$last_title" ]] && { tick=0; last_title=$title; }
@@ -652,6 +654,17 @@ while :; do
     vol_line="${D}"$'\uf028'" ${vbar}${R} ${D}${vtxt}${R}"
   else      # no volume to change (a browser without the page script): full, greyed out like the buttons, no links
     vol_line="${OFF}"$'\uf028'" \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u25cf 100%${R}"
+  fi
+  # a hint while YouTube or SoundCloud plays in a browser without the scripts (browser-scripts.html; hints = off: never)
+  hint=""
+  if [[ ${MUSICVIZ_HINTS:-on} != off && $site =~ (^|\.)(youtube\.com|soundcloud\.com)$ ]]; then
+    case ${p%%.*} in firefox|chrom*|brave*|librewolf|zen|google-chrome*|microsoft-edge*|vivaldi|opera|safari)
+      if [[ $vsrc != page ]] || [[ $site == *soundcloud.com && $(curl -fs --max-time 0.3 "http://127.0.0.1:8974/alive?ch=sc") != 1 ]]; then
+        # like the rows above it, and no wider than they are (wider, it would stick out to the left): the longest that fits
+        for more in "Add the browser scripts for more" "Add the browser scripts" "Browser scripts"; do ((${#more} + 5 <= TW)) && break; done
+        hint="$(link "musicviz://help/$p" "${D}"$'\uf05a'"  $more ${C}›")${R}"
+      fi ;;
+    esac
   fi
   volrow "$vol_line" "$vpic"
   draw_info

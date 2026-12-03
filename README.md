@@ -117,6 +117,8 @@ Then delete the folder. Remove **music-viz** in System Settings under **System A
 
 These browser scripts let the panel control the volume on YouTube, YouTube Music and SoundCloud pages, show the [playlist](#playlists) you're playing from, and recognize SoundCloud's ads. On SoundCloud, they also open track, artist and album pages without stopping the music. Start `music-viz` first and leave it running: it serves the scripts from your own computer.
 
+While YouTube or SoundCloud plays in a browser without them, the panel shows an **ⓘ Add the browser scripts** line under the track. Click it for a page that explains them and links to both scripts. It goes away once they work; `hints = off` hides it for good.
+
 **In Safari,** with the free [Userscripts](https://apps.apple.com/app/userscripts/id1463298887) extension:
 
 1. Install **Userscripts** from the App Store and open it once. In Safari, turn it on in **Settings > Extensions**, and allow it on youtube.com and soundcloud.com (or on every website).
@@ -176,7 +178,7 @@ The Spotify, SoundCloud and YouTube buttons on the empty panel look for a tab of
 
 ## Customize
 
-In the folder you cloned, copy the example config, edit it and restart `music-viz`:
+Click the **gear** at the panel's top right: your config opens in a text editor (your `$EDITOR`, else nano) in a tab of the panel's window, with every setting explained. Save and close it, and the panel checks it and offers to restart so the changes count. You can also do it by hand: in the folder you cloned, copy the example config, edit it and restart `music-viz`:
 
 ```sh
 mkdir -p ~/.config/music-viz
@@ -187,6 +189,7 @@ cp config.example ~/.config/music-viz/config
 |---|---|---|
 | `width`, `height` | `1008`, `490` | Window size in pixels |
 | `theme` | `default` | The colors, see [Themes](#themes) |
+| `hints` | `on` | `off` hides the line suggesting the [browser scripts](#soundcloud-and-youtube) |
 | `browser` | `auto` | The browser that the browser, SoundCloud and YouTube buttons open: `auto` is your default browser, or `safari`, `firefox`, `zen`, `chrome`, `chromium`, `brave`, `edge`, `vivaldi`, `opera`, `arc` or `librewolf` |
 | `font`, `font_size` | `FiraCode Nerd Font`, `12` | Text |
 | `opacity` | `0.6` | Background opacity, from 0 to 1 |
@@ -266,8 +269,9 @@ While the panel is pinned, the icon at its top right makes it an ordinary window
 | Record | Drag to scratch | 1/8 turn | 5/8 turn, and dragging turns it 5 times as far |
 | Progress bar | Seek | 2 seconds | 10 seconds |
 | Volume bar | Change the volume. Grey and full when the panel can't change it, such as a browser without the [page volume script](#soundcloud-and-youtube) | 1% | 5% |
-| Title, artist, album, playlist, source | Click to open the page or jump to the playing app (it lights up under the mouse) | | |
+| Title, artist, album, playlist, source, ⓘ hint | Click to open the page or jump to the playing app (it lights up under the mouse) | | |
 | Previous, play/pause, next | Click to control playback | | |
+| Gear at the top right, next to the cross | Click to [edit the settings](#customize) | | |
 | Icon at the top right (while pinned) | Click to [pop the panel out](#pop-it-out) or put it back | | |
 | Cross at the top right (while pinned) | Click to close the panel | | |
 | Arrows and the visualizer's name under it | Click the arrows to cycle, the name to open the menu | | |

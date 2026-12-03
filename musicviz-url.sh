@@ -11,6 +11,8 @@ exec 2>>"${XDG_CACHE_HOME:-$HOME/.cache}/music-viz/click.log"; echo "$(date +%T)
 #   musicviz://view/player|visualizer       only show that half of the panel (again: both)
 #   musicviz://theme/<name>                  switch the running panel to that theme, and keep it (visualizer.py)
 #   musicviz://reveal/<player>?path=<file or dir/>
+#   musicviz://settings/panel                edit the config (settings.sh)
+#   musicviz://help/<player>                 the page about the browser scripts, in the browser that plays (the panel's hint)
 #   musicviz://scnav/<player>?cmd=track|artist&url=<fallback>&hint=<title>
 url=$1; D=$(dirname "$(readlink -f "$0")")
 action=$(sed -nE 's#^musicviz://([a-z]+)/.*#\1#p' <<<"$url")
@@ -103,6 +105,18 @@ case $action in
     if [[ $path == */ && -d $path ]]; then setsid -f dolphin --new-window "$path" >/dev/null 2>&1
     elif [[ -e $path ]]; then setsid -f dolphin --new-window --select "$path" >/dev/null 2>&1; fi
     sleep 0.8; exec "$D/focus-app.sh" dolphin ;;
+  settings)   # the gear at the top right: the config in an editor, in a tab of the panel's window
+    exec "$D/settings.sh" ;;
+  help)   # the hint under the track: the page about the browser scripts, in the browser that plays, to install them there
+    page=http://127.0.0.1:8974/help
+    pid=$(busctl --user status "org.mpris.MediaPlayer2.$player" 2>/dev/null | sed -n 's/^PID=\([0-9]*\)$/\1/p')
+    exe=$(readlink -f "/proc/$pid/exe" 2>/dev/null)
+    case ${exe##*/} in
+      firefox*|zen*|librewolf*) setsid -f "$exe" --new-tab "$page" >/dev/null 2>&1; [[ ${exe##*/} == zen* ]] && cls=zen ;;
+      chrom*|chrome|brave*|msedge|vivaldi*|opera*) setsid -f "$exe" "$page" >/dev/null 2>&1 ;;
+      *) if [[ $OSTYPE == darwin* ]]; then open "$page"; else setsid -f xdg-open "$page" >/dev/null 2>&1; fi ;;      # (macOS: no /proc)
+    esac
+    sleep 0.6; [[ -n $cls ]] && exec "$D/focus-app.sh" "$cls" ;;
   open)
     target=$(param url)
     [[ $target =~ ^https://[A-Za-z0-9.-]+/ ]] || exit 1
