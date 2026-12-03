@@ -144,7 +144,7 @@ def played(a, n, dot):
 def untip(old):
     """The row above the progress bar without the time preview() put there: as nowplaying.sh drew it."""
     if not old: return ""
-    r = CTRL - 1; out = f"\x1b[{r};{old[4]}H{' ' * len(old[3])}"
+    r = CTRL - 1; out = f"\x1b[{r};{old[4]}H{' ' * (len(old[3]) + 2)}"
     try: out += f"\x1b[{r};{TX}H\x1b[K" + open(os.path.join(RUN, f"row{r}"), encoding="utf-8").read()
     except (OSError, UnicodeDecodeError): pass
     return out
@@ -204,26 +204,25 @@ def volume_preview(bar):
 def preview(bar, px):
     """The mouse at pixel px on the progress bar (from bar_at()), or off it (None): a light bar from where the song is
     up to the mouse (under the played part, which nowplaying.sh draws again over it), and the time a click there
-    goes to (as Bar.move() works it out) above the mouse, until it leaves the bar. That time stays clear of the record,
-    which kitty draws over text."""
+    goes to (as Bar.move() works it out) above the mouse, until it leaves the bar: on a dark ground of its own, over the
+    record too (which nowplaying.sh puts under text that has one)."""
     if not bar or bar[0] != "seek": return unpeek()
     _, a, b, url = bar; n = b - a + 1; total = int(param(url, "len") or 0)
     if total <= 0: return unpeek()
     part = max(0.0, min(1.0, (px / cellsize()[0] - (a - 1)) / n)); w = n * 10
     if peek[0] and not os.path.exists(HOVER_SEEK): peek[0] = None      # nowplaying.sh laid the panel out again: all gone
     at = clock(int(part * max(0, total - 1))); lit = min(w, round(part * w))
-    x = a + int(part * n) - len(at) // 2; lo = a      # (centred over the mouse, and over the bar)
-    if Record.ROW <= CTRL - 1 < Record.ROW + Record.H: lo = max(lo, Record.COL + Record.W)
-    x = max(lo, min(b - len(at) + 1, x))
+    x = max(1, a + int(part * n) - (len(at) + 2) // 2)      # (centred over the mouse, with a space either side)
+    bg = ";".join(str(round(int(v) * .3)) for v in RGB[1].split(";"))      # (the dim color, darker)
     now = (url.partition("?")[0], a, lit, at, x, n)
     if peek[0] == now: return
     old = peek[0]; new = not old or old[3:] != now[3:]; peek[0] = now
     if new:
         try:
-            with open(HOVER_SEEK, "w", encoding="utf-8") as f: f.write(f"{at} {x}\n")
+            with open(HOVER_SEEK, "w", encoding="utf-8") as f: f.write(f"{at} {x} {bg}\n")
         except OSError: pass
     pic = os.path.join(SEEKBAR, f"{n}-ahead.png")
-    out = untip(old) + f"\x1b[{CTRL - 1};{x}H{C}{at}{R}" + ("" if old else played(a, n, True)) if new else ""
+    out = untip(old) + f"\x1b[{CTRL - 1};{x}H\x1b[48;2;{bg}m{C} {at} {R}" + ("" if old else played(a, n, True)) if new else ""
     if os.path.exists(pic):
         out += (f"\x1b[{CTRL};{a}H\x1b_Ga=T,f=100,t=f,i={LIGHT},p=1,x={w - lit},y=0,w={w},h=20,c={n},r=1,C=1,z=1,q=2;"
                 f"{base64.b64encode(pic.encode()).decode()}\x1b\\")

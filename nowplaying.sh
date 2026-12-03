@@ -17,6 +17,7 @@ clear_img() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $REC_ID; sent=""; }
 wipe() {   # the pane empty, but for the record's picture: kitty keeps that (\e[2J would throw it away), to put it where it goes
   printf '\e[H\e[J\e_Ga=d,d=i,i=%d,q=2\e\\' $REC_ID; printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $BAR_ID $SEEK_ID 7004 7005 7006
   rm -f "$RUN/hover-seek" "$RUN/hover-vol"; shown=__moved__; }
+UNDER=-1073741825      # the record's layer: under text with a background (the time over the progress bar, panel-mouse.py)
 sent="" sent_box="" REC_FIT=""      # the record kitty has (icat), and for which size; how to fit it in (see beside)
 clear_bar() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $BAR_ID; }
 # The colors music-viz chose (MUSICVIZ_*). It writes them to $COLORS too, again when a theme is picked from the
@@ -113,8 +114,9 @@ ctl() {   # $1 = buttons, level with the volume; $2 = time, progress bar and len
   [[ -e $RUN/drag-seek ]] && return
   save "row$CTRL" "$2"; locked printf '\e[%d;%dH\e[K%s' "$CTRL" "$CX" "$2"; }
 tip() {   # the mouse on the progress bar: the time a click goes to, above it (panel-mouse.py), kept over that row's text
-  local at c; ((seek_on)) && [[ -s $RUN/hover-seek ]] && read -r at c < "$RUN/hover-seek"
-  [[ $at =~ ^[0-9:]+$ && $c =~ ^[0-9]+$ ]] && printf '\e[%d;%dH%s%s%s' $((CTRL - 1)) "$c" "$C" "$at" "$R"; return 0; }
+  local at c bg; ((seek_on)) && [[ -s $RUN/hover-seek ]] && read -r at c bg < "$RUN/hover-seek"
+  [[ $at =~ ^[0-9:]+$ && $c =~ ^[0-9]+$ && $bg =~ ^[0-9]{1,3}\;[0-9]{1,3}\;[0-9]{1,3}$ ]] &&
+    printf '\e[%d;%dH\e[48;2;%sm%s %s %s' $((CTRL - 1)) "$c" "$bg" "$C" "$at" "$R"; return 0; }
 idle_ctl() { IDLE_CTL=""; ((SB)) && IDLE_CTL+="${C} $(link musicviz://spinback/ $'\uf0e2')    "; IDLE_CTL+="${D}"; IDLE_CTL+=" "$'\uf04a'"     "$'\uf04b'"     "$'\uf04e'" ${R}"; }      # the buttons, while there's nothing to control
 barw() { bw=$((G - 6 - 2 * $1)); ((bw < 5)) && bw=5; SX=$((CX + $1 + 2)); }   # progress bar between the times, each $1 wide
 fit() {   # fits everything to the pane: record and text, progress bar, volume and buttons (text without a row left is dropped)
@@ -307,7 +309,7 @@ place_() { # $1 = image file or "" to clear
   # the same record after a resize: still in kitty, so there at once, scaled to where it goes. Of another size now, it's
   # made again (next time round), and stays meanwhile: icat's takes its place, without a moment of nothing
   if [[ $shown == __moved__ && -n $1 && $1 == "$sent" && -n $REC_FIT && ! -e $RUN/let-go ]]; then
-    printf '\e[%d;%dH\e_Ga=p,i=%d,p=1,%s,C=1,z=50,q=2\e\\\e[1;1H' "$ROW" $((IMG_X + 1)) $REC_ID "$REC_FIT"
+    printf '\e[%d;%dH\e_Ga=p,i=%d,p=1,%s,C=1,z=%d,q=2\e\\\e[1;1H' "$ROW" $((IMG_X + 1)) $REC_ID "$REC_FIT" $UNDER
     local v=""; [[ -f $RUN/view ]] && read -r v < "$RUN/view"      # (only the visualizer shown: not seen, so not made again)
     [[ $sent_box == "$IMG_W $IMG_H" || $v == visualizer ]] && shown=$1 || shown=__resize__
     return 0
@@ -315,7 +317,7 @@ place_() { # $1 = image file or "" to clear
   [[ $shown == __resize__ && $1 == "$sent" ]] || clear_img
   local y; for ((y = ROW; y < ROW + IMG_H; y++)); do printf '\e[%d;1H%*s' "$y" $((BIG ? cols : TX - 1)) ""; done    # stray text under it
   printf '\e[1;1H'      # (anything icat ends with lands at the top, so it can't scroll the panel)
-  [[ -n $1 && -f $1 ]] && kitten icat --stdin=no --transfer-mode=file --image-id $REC_ID --align left --place ${IMG_W}x${IMG_H}@${IMG_X}x$((ROW - 1)) "$1" 2>/dev/null &&
+  [[ -n $1 && -f $1 ]] && kitten icat --stdin=no --transfer-mode=file --image-id $REC_ID --z-index=$UNDER --align left --place ${IMG_W}x${IMG_H}@${IMG_X}x$((ROW - 1)) "$1" 2>/dev/null &&
     { sent=$1; sent_box="$IMG_W $IMG_H"; }
   printf '\e[?1003h\e[?1016h\e[?7l'      # icat may switch mouse reporting off (1003: moves too, for lit()), and wrapping on
   shown=$1
