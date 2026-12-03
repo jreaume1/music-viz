@@ -12,6 +12,7 @@ CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.
 CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
 CAVA = os.environ.get("MUSICVIZ_CAVA", "")                 # cava's config; "" = its own
 MOUSE = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
+FRAME = b"\x1b[39;49m\x1b(B\x1b[m"                       # how ncurses ends each of cava's frames
 # the end of some output when it's cut off inside an escape sequence or a character
 CUT = re.compile(rb"(?:\x1b(?:\[[0-?]*[ -/]*|[()*+]|\][^\x07\x1b]*\x1b?)?|[\xc2-\xdf]|[\xe0-\xef][\x80-\xbf]?|[\xf0-\xf4][\x80-\xbf]{0,2})$")
 DIM, MAIN = (f"\x1b[38;2;{os.environ.get(k) or v}m" for k, v in (("MUSICVIZ_DIM", "120;120;140"), ("MUSICVIZ_MAIN", "255;94;241")))
@@ -390,15 +391,19 @@ def cava(i):
     """Runs cava until the mouse asks for something. It draws on a terminal of its own, a row shorter than the
     pane: what it draws is passed on, which leaves the last row for the bar."""
     a, b = pty.openpty(); p = size = None; left = b""
+    try: mode = termios.tcgetattr(1)      # its own terminal doesn't turn \n into \r\n, so ncurses moves down with it:
+    except termios.error: mode = None     # this one mustn't either (macOS)
+    else:
+        raw = list(mode); raw[1] &= ~termios.ONLCR; termios.tcsetattr(1, termios.TCSADRAIN, raw)
     try:
         try:
             new = os.get_terminal_size(1); fcntl.ioctl(a, termios.TIOCSWINSZ, struct.pack("HHHH", max(1, new[1] - 1), new[0], 0, 0)); size = new
             p = subprocess.Popen(["cava"] + (["-p", CAVA] if CAVA else []), stdin=b, stdout=b, stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError: return 1
         finally: os.close(b)
-        drawn = 0.0
+        drawn = 0.0; since = 0.0
         while True:
-            got = select.select([a] + INPUTS, [], [], 0.5)[0]
+            got = select.select([a] + INPUTS, [], [], 0.03 if left else 0.5)[0]
             if any(k in got for k in INPUTS):
                 step = chosen(0)
                 if step: return step
@@ -411,18 +416,22 @@ def cava(i):
                 try: data = os.read(a, 65536)
                 except OSError: data = b""
                 if not data: time.sleep(2); return 0         # it ended: start it again
-                end = time.monotonic() + 0.012               # the rest of the frame: macOS passes it on in small pieces
-                while time.monotonic() < end and select.select([a], [], [], 0.003)[0]:
+                while select.select([a], [], [], 0)[0]:      # all there is: macOS passes it on 1024 bytes at a time
                     try: more = os.read(a, 65536)
                     except OSError: break
                     if not more: break
                     data += more
-                data = left + data; cut = CUT.search(data)   # never draw the bar inside a sequence
-                left = data[cut.start():] if cut else b""
-                data = data[:cut.start()] if cut else data
-            if data: sys.stdout.buffer.write(b"\x1b[?2026h" + data + b"\x1b[?2026l"); sys.stdout.buffer.flush()      # shown all at once
-            if b"J" in data or b"?1049" in data or time.monotonic() - drawn > 1:      # cleared, or once a second
-                if not left: write("\x1b7" + bar(i) + "\x1b8"); drawn = time.monotonic()
+            if not left: since = time.monotonic()
+            data = left + data; end = data.rfind(FRAME)      # only whole frames: each ends with ncurses' reset
+            if end >= 0: end += len(FRAME)
+            elif time.monotonic() - since > 0.05:            # not a frame (it started, or cleared): as it is
+                cut = CUT.search(data); end = cut.start() if cut else len(data)
+            else: end = 0
+            data, left = data[:end], data[end:]
+            out = data
+            if not left and (b"J" in data or b"?1049" in data or time.monotonic() - drawn > 1):      # cleared, or once a second
+                out += ("\x1b7" + bar(i) + "\x1b8").encode(); drawn = time.monotonic()
+            if out: sys.stdout.buffer.write(b"\x1b[?2026h" + out + b"\x1b[?2026l"); sys.stdout.buffer.flush()      # shown all at once
     finally:
         if p and p.poll() is None:
             p.terminate(); end = time.monotonic() + 1
@@ -433,6 +442,7 @@ def cava(i):
             if p.poll() is None: p.kill()
             p.wait()
         os.close(a); write("\x1b[?1049l\x1b[r\x1b[?1l\x1b>\x1b(B\x1b[0m")      # what cava would have put back
+        if mode: termios.tcsetattr(1, termios.TCSADRAIN, mode)
 
 def show(i, audio, grad):
     """Draws mode i until the mouse asks for something. None: it failed."""
