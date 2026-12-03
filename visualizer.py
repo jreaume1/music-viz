@@ -343,6 +343,27 @@ def state(name):
 
 def view(what): ask("view/" + what)
 
+ICONS = {}                                             # column of each top icon shown here -> what it asks for
+def icons():
+    """In the visualizer-only view, the panel's top-right icons (show the player, pop out or put back, settings,
+    close), drawn here where they are in the panel: nowplaying.sh keeps that row (row1), with their links."""
+    gone = "".join(f"\x1b[1;{x}H " for x in ICONS)   # (back to both: blank where they were, once)
+    ICONS.clear()
+    if state("view") != "visualizer": return gone
+    try:
+        row = open(os.path.join(RUNDIR, "music-viz-panel", "row1"), encoding="utf-8").read()
+        x = int(state("geom").split()[5])          # where nowplaying.sh prints its rows (TX)
+    except (OSError, UnicodeDecodeError, ValueError, IndexError): return ""
+    out, url, color = [], "", DIM
+    for m in re.finditer(r"\x1b\]8;;([^\x1b]*)\x1b\\|(\x1b\[[0-9;:]*m)|(.)", row, re.S):
+        if m.group(1) is not None: url = m.group(1)
+        elif m.group(2): color = m.group(2) if m.group(2) not in ("\x1b[0m", "\x1b[39m") else DIM
+        else:
+            if m.group(3) not in " \n" and url.startswith("musicviz://"):
+                ICONS[x] = url[11:]; out.append(f"\x1b[1;{x}H{color}{m.group(3)}")
+            x += 1
+    return "".join(out) + "\x1b[0m"
+
 def pause():
     player = state("now") or state("last")      # last: nothing playing
     if player: ask(f"ctl/{player}?cmd=play-pause")
@@ -358,7 +379,7 @@ def bar(i):
     more = f"\x1b[{rows};{t}H{DIM}\uf1fc" if os.environ.get("MUSICVIZ_LAUNCHER") and t < cols else ""
     more += f"\x1b[{rows};{o}H{DIM}{only}" if os.environ.get("KITTY_LISTEN_ON") and o < cols else ""
     return (f"\x1b[{rows};1H\x1b[0m\x1b[K{DIM}\x1b[{rows};{a}H\uf053  {MAIN}{MODES[i][0]:^{NAME}}"
-            f"\x1b[{rows};{b}H{DIM}\uf054{more}\x1b[0m")
+            f"\x1b[{rows};{b}H{DIM}\uf054{more}\x1b[0m") + icons()
 
 def chosen(wait):
     """What the mouse or a key asks for within wait seconds: 1 or -1 to cycle, "up" or "down" (next group, the one
@@ -373,6 +394,7 @@ def chosen(wait):
         if b == "left": return -1
         if b not in (0, 2): continue
         cols, rows = os.get_terminal_size(1); left, right, m, t, only = bar_at(cols)
+        if y == 1 and b == 0 and x in ICONS: ask(ICONS[x]); continue      # the panel's top icons, in this view
         if y < rows or b != 0: continue      # (clicking the visualizer itself does nothing)
         if abs(x - left) <= 1: return -1
         if abs(x - right) <= 1: return 1
