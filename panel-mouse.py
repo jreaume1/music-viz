@@ -30,7 +30,7 @@ SEEKBAR = os.environ.get("MUSICVIZ_SEEKBAR") or os.path.join(os.path.dirname(VOL
 M, D = (f"\x1b[38;2;{os.environ.get(k) or v}m" for k, v in (("MUSICVIZ_MAIN", "255;94;241"), ("MUSICVIZ_DIM", "120;120;140")))
 R = "\x1b[0m"
 TOKEN = re.compile(r"\x1b\]8;;(.*?)\x1b\\|\x1b\[[0-9;?]*[A-Za-z]|(.)", re.S)
-MOUSE = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
+MOUSE = re.compile(rb"\x1b\[<(\d+);(-?\d+);(-?\d+)([Mm])")      # (outside the window, in a drag: below 0)
 KEY = re.compile(rb"\x1b[\[O][ABCD]")             # arrow keys, and Enter and Escape: for visualizer.py
 KEYS, VISUALIZER = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM), os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "music-viz-visualizer.sock")
 KEYS.setblocking(False)
@@ -212,10 +212,14 @@ class Record:
     def __init__(self, deck):
         self.deck, self.flag, self.n = deck, os.path.join(RUN, "drag-rec"), 0
         self.left = None                                  # picture still there from the last time
+    def size(self, cell):
+        """Pixels across the record: kitten icat keeps it round in its WxH cells, and puts it at their top left."""
+        return min(self.W * cell[0], self.H * cell[1])
     def polar(self, px, py, cell):
-        x = px - (self.COL - 1 + self.W / 2) * cell[0]; y = py - (self.ROW - 1 + self.H / 2) * cell[1]
+        d = self.size(cell) / 2
+        x = px - (self.COL - 1) * cell[0] - d; y = py - (self.ROW - 1) * cell[1] - d
         return math.atan2(y, x), math.hypot(x, y)
-    def on(self, px, py, cell): return self.polar(px, py, cell)[1] <= self.H / 2 * cell[1]
+    def on(self, px, py, cell): return self.polar(px, py, cell)[1] <= self.size(cell) / 2
     def grab(self, px, py, cell):
         bar = next((b for b in (bar_at(m, x) for m in (load(CTRL),) for x in m) if b and b[0] == "seek"), None)
         now = self.deck.now()                             # no progress bar: an ad, nothing playing, can't seek
@@ -243,12 +247,12 @@ class Record:
         self.deck.top = scratch.TOP * (FAST if abs(rev) > SPIN else 1); self.deck.tau = scratch.GLIDE; self.deck.turn(rev); self.follow()
     def back(self):                                       # the spinback button
         if not self.grab(0.0, 0.0, cellsize()): return
-        if not self.bar: return self.release()            # (the empty record has no start)
-        self.deck.spinback()
+        self.deck.spinback()                              # (the empty record has no start: it's just thrown back a few turns)
         def run():
             while self.deck.held:
                 self.turned = (self.deck.x - self.deck.edge) / scratch.RATE / scratch.TURN; self.draw()
-                self.bar.position(self.deck.back_at(), self.total); time.sleep(0.016)
+                if self.bar: self.bar.position(self.deck.back_at(), self.total)
+                time.sleep(0.016)
             self.release()
         threading.Thread(target=run, daemon=True).start()
     def follow(self):                                     # draws where the sound is
@@ -267,7 +271,8 @@ class Record:
         if i == self.shown: return
         new, old = 7100 + i, self.shown
         path = base64.b64encode(self.frames[i].encode()).decode()
-        s = f"\x1b[{self.ROW};{self.COL}H\x1b_Ga=T,f=100,t=f,i={new},p=1,c={self.W},r={self.H},C=1,q=2;{path}\x1b\\"
+        cell = cellsize(); fit = f"r={self.H}" if self.W * cell[0] >= self.H * cell[1] else f"c={self.W}"     # round, as icat draws it
+        s = f"\x1b[{self.ROW};{self.COL}H\x1b_Ga=T,f=100,t=f,i={new},p=1,{fit},C=1,q=2;{path}\x1b\\"
         for k in (7001, 7100 + self.left if self.left is not None else 0) if old is None else (7100 + old,):
             if k and k != new: s += f"\x1b_Ga=d,d=I,i={k},q=2\x1b\\"
         self.left = None
@@ -277,7 +282,7 @@ class Record:
     def finish(self, shown, n):                              # back to nowplaying.sh once the player is back
         while self.deck.busy: time.sleep(0.02)
         try:
-            if self.bar and shown is not None:            # nowplaying.sh carries on from this angle
+            if shown is not None:                         # nowplaying.sh draws its record again, and carries on from this angle
                 with open(os.path.join(RUN, "let-go"), "w") as f: f.write(f"{shown}\n")
             os.unlink(self.flag)
         except OSError: pass
@@ -353,9 +358,9 @@ def main():
                 if b & 256: continue                       # mouse left the window
                 if b & 128 or b & 3: continue              # side, middle and right buttons
                 if turning:
-                    if up: record.release(); turning = False
-                    elif b & 32: record.move(px, py, cell, FAST if b & 4 else 1)
-                    continue
+                    if up or not b & 32: record.release(); turning = False      # (a press: the release got lost)
+                    else: record.move(px, py, cell, FAST if b & 4 else 1); continue
+                    if up: continue
                 if not up and not b & 32:
                     if what == "rec" and record.on(px, py, cell): record.take(px, py, cell); what, until, turning = "", 0.0, True; continue
                     if what: done()
