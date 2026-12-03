@@ -661,8 +661,13 @@ def show(i, audio):
         retheme()
         for r, line in enumerate(c.c): out.append(f"\x1b[{r + 1};1H{color(GRAD, r, rows)}" + "".join([CHARS[n] for n in line]))
         write("".join(out) + bar(i) + "\x1b[?2026l")
-        step = chosen(t + 1 / FPS - time.monotonic())
-        if step: return step
+        # the whole frame's time, even while the mouse moves (it's reported at every move): the spectrogram takes a
+        # column a frame, and scrolled faster under a moving mouse. A click or a key still counts at once
+        end = t + 1 / FPS
+        while True:
+            step = chosen(end - time.monotonic())
+            if step: return step
+            if time.monotonic() >= end: break
 
 def main():
     os.makedirs(CACHE, exist_ok=True); saved = os.path.join(CACHE, "visualizer")
