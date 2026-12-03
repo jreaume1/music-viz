@@ -210,7 +210,7 @@ cp /usr/share/music-viz/config.example ~/.config/music-viz/config
 | `main_color` | `#ff5ef1` | Title, progress bar and volume bar |
 | `accent_color` | `#5ef1ff` | Artist and buttons |
 | `dim_color` | `#78788c` | Other text |
-| `off_color` | `#464654` | Buttons you can't use right now |
+| `off_color` | `#626271` | Buttons you can't use right now (grey, so you can still see them) |
 | `bar_colors` | Six colors | Visualizer, from bottom to top |
 | `label_colors` | `#bd5eff #5ef1ff` | The record's label when there's no cover art, top to bottom |
 

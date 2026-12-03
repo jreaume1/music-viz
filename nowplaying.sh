@@ -18,7 +18,7 @@ theme() {
   [[ -n ${1-} ]] && while IFS='=' read -r k v; do [[ $k =~ ^MUSICVIZ_[A-Z]+$ ]] && printf -v "$k" '%s' "$v"; done < "$COLORS"
   [[ -n ${1-} ]] && export "${!MUSICVIZ_@}"      # for make-record.sh and the bars' pictures
   C=$'\e[38;2;'${MUSICVIZ_ACCENT:-94;241;255}m; M=$'\e[38;2;'${MUSICVIZ_MAIN:-255;94;241}m; D=$'\e[38;2;'${MUSICVIZ_DIM:-120;120;140}m
-  OFF=$'\e[38;2;'${MUSICVIZ_OFF:-70;70;84}m      # buttons that can't be used now
+  OFF=$'\e[38;2;'${MUSICVIZ_OFF:-98;98;113}m      # buttons that can't be used now
   LABEL=${MUSICVIZ_LABEL:-#bd5eff-#5ef1ff}      # the label of a record without a cover (make-record.sh): one record per theme
   IDLE=$CACHE/idle; [[ $LABEL != "#bd5eff-#5ef1ff" ]] && IDLE=$CACHE/idle-${LABEL//[#]/}
   SEEKBAR=${MUSICVIZ_SEEKBAR:-$CACHE/seekbar}

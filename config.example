@@ -26,7 +26,7 @@ font_size = 12
 #main_color = #ff5ef1
 #accent_color = #5ef1ff
 #dim_color = #78788c
-#off_color = #464654
+#off_color = #626271
 
 # Visualizer colors, bottom to top: exactly six, separated by spaces
 #bar_colors = #5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a
