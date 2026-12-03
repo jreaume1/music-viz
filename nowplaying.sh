@@ -138,12 +138,12 @@ icon_row() {   # top right: view toggles, pop out / put back, settings, close wh
     # Player-only: vinyl record
     c=$D
     [[ $view == player ]] && c=$C
-    i+=("$c$(link musicviz://view/player $'\uf8d9')$D")
+    i+=("$c$(link musicviz://view/player $'\uefbd')$D")
 
     # Visualizer-only: waveform
     c=$D
     [[ $view == visualizer ]] && c=$C
-    i+=("$c$(link musicviz://view/visualizer $'\ue473')$D")
+    i+=("$c$(link musicviz://view/visualizer $'\uef9d')$D")
   fi
 
   if [[ -n ${MUSICVIZ_POP-} ]]; then
