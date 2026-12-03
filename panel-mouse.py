@@ -67,6 +67,35 @@ def load(row):
         except (OSError, UnicodeDecodeError): pass
     return out
 
+HOVER, OSC8, ST = os.path.join(RUN, "hover"), "\x1b]8;;", "\x1b\\"
+COLOR = re.compile(r"\x1b\[38;2;[0-9;]*m")
+
+def lit(text, url):
+    """text with its link to url underlined and in the main color. nowplaying.sh's lit() does the same, so the row
+    stays lit when it draws it again."""
+    start = OSC8 + url + ST; a = text.find(start)
+    if not url or a < 0: return text
+    a += len(start); b = text.find(OSC8 + ST, a)
+    if b < 0: return text
+    before = COLOR.findall(text[:a]); back = before[-1] if before else "\x1b[39m"
+    return text[:a] + "\x1b[4m" + M + text[a:b] + "\x1b[24m" + back + text[b:]
+
+hover = [0, ""]      # the text row and link under the mouse
+
+def point(x, y):
+    """Lights the link under the mouse in the text rows (the audio apps, the track's title, artist and album)."""
+    url = "" if y <= 1 or y >= CTRL else load(y).get(x, "")      # (row 1: the icons)
+    if url.startswith(("musicviz://vol/", "musicviz://seek/", "musicviz://spinback/")): url = ""
+    if [y if url else 0, url] == hover: return
+    old = hover[0]; hover[:] = [y if url else 0, url]
+    try:
+        with open(HOVER, "w", encoding="utf-8") as f: f.write(url + "\n")
+    except OSError: pass
+    for r in {old, hover[0]} - {0}:
+        try: text = open(os.path.join(RUN, f"row{r}"), encoding="utf-8").read()
+        except (OSError, UnicodeDecodeError): continue
+        put(f"\x1b[{r};{TX}H\x1b[K{lit(text, url) if r == hover[0] else text}".encode())
+
 def param(url, name):
     return urllib.parse.parse_qs(url.partition("?")[2]).get(name, [""])[0]
 
@@ -297,7 +326,7 @@ def main():
     old = termios.tcgetattr(tty); new = termios.tcgetattr(tty)
     new[3] &= ~(termios.ICANON | termios.ECHO); new[6][termios.VMIN] = 1; new[6][termios.VTIME] = 0
     termios.tcsetattr(tty, termios.TCSANOW, new)
-    os.write(tty, b"\x1b[?1002h\x1b[?1016h")      # report presses, drags, releases, in pixels
+    os.write(tty, b"\x1b[?1003h\x1b[?1016h")      # report presses, drags, releases and moves, in pixels
     buf, drag, pressed, until = b"", None, "", 0.0  # until: when the current scroll counts as over
     bars.update((k, Bar(k)) for k in ("vol", "seek")); vol = bars["vol"]
     record, turning = Record(scratch.Deck(RUN)), False
@@ -355,7 +384,10 @@ def main():
                     if drag or turning or (b & 2 and not b & 4): continue
                     notch(x, y, px, py, cell, not b & 1, FAST if b & 4 else 1)
                     continue
-                if b & 256: continue                       # mouse left the window
+                if b & 256: point(0, 0); continue          # mouse left the window
+                if b & 32 and b & 3 == 3:                  # moved, no button held
+                    if not drag and not turning: point(x, y)
+                    continue
                 if b & 128 or b & 3: continue              # side, middle and right buttons
                 if turning:
                     if up or not b & 32: record.release(); turning = False      # (a press: the release got lost)
@@ -381,12 +413,12 @@ def main():
             buf = buf[last:][-64:]
     finally:
         try:
-            os.write(tty, b"\x1b[?1002l\x1b[?1016l")
+            os.write(tty, b"\x1b[?1003l\x1b[?1002l\x1b[?1016l")
             termios.tcsetattr(tty, termios.TCSANOW, old)
         except (OSError, termios.error): pass      # terminal already closed
         record.deck.release(); record.deck.stop()
-        for k in ("vol", "seek", "rec"):
-            try: os.unlink(os.path.join(RUN, "drag-" + k))
+        for k in ("drag-vol", "drag-seek", "drag-rec", "hover"):
+            try: os.unlink(os.path.join(RUN, k))
             except OSError: pass
 
 if __name__ == "__main__":
