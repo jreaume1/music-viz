@@ -32,6 +32,8 @@ package() {
   install -m755 ./*.sh ./*.py "$share/"
   install -m644 ./*.js ./*.html cava.conf session.conf config.example "$share/"
   install -Dm644 -t "$share/themes" themes/*.theme
+  install -Dm644 -t "$share/sources" sources/*.source
+  install -Dm644 -t "$share/sources/optional" sources/optional/*.source
   install -Dm644 music-viz.desktop "$pkgdir/usr/share/applications/music-viz.desktop"
   install -Dm644 README.md "$pkgdir/usr/share/doc/music-viz/README.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

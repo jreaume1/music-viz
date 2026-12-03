@@ -100,10 +100,9 @@ def load(row):
     return out
 
 HOVER, OSC8, ST = os.path.join(RUN, "hover"), "\x1b]8;;", "\x1b\\"
-COLOR = re.compile(r"\x1b\[38;2;[0-9;]*m")
 
 def lit(text, url):
-    """text with its link to url underlined and in the main color. An icon (one character, with a space after it in
+    """text with its link to url underlined in its own color, which stays. An icon (one character, with a space after it in
     the link or right after it) keeps its color, and is underlined in the accent color: with that space, as kitty
     draws it over both cells, unless it fits in one. nowplaying.sh's lit() does the same, so the row stays lit when
     it draws it again."""
@@ -116,8 +115,7 @@ def lit(text, url):
         g = icon.group(2); one = g in NARROW
         if icon.group(3): return text[:a] + icon.group(1) + UL + g + (NOUL + " " if one else " " + NOUL) + text[b:]
         return text[:a] + UL + g + (NOUL + text[b:] if one else text[b:e] + " " + NOUL + text[e + 1:])
-    before = COLOR.findall(text[:a]); back = before[-1] if before else "\x1b[39m"
-    return text[:a] + "\x1b[4m" + M + text[a:b] + "\x1b[24m" + back + text[b:]
+    return text[:a] + "\x1b[4m\x1b[59m" + text[a:b] + "\x1b[24m" + text[b:]      # (59: the text's own color)
 
 hover = [0, ""]      # the text row and link under the mouse
 shape = [""]         # the mouse pointer: kitty's own, or the hand

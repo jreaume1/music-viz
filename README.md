@@ -195,7 +195,49 @@ The Spotify, SoundCloud and YouTube buttons look for a tab of that site before t
 | The browser itself | The tab its media keys control | Nothing |
 | [Plasma Integration](https://community.kde.org/Plasma/Browser_Integration) | Any open tab of the three, including Spotify's web player | KDE Plasma and the browser add-on |
 
-The Spotify button goes to the Spotify app first if it's running. If no tab is found, the buttons open the app or a new tab.
+The Spotify button goes to the Spotify app: brought forward if it's running, started if it isn't. Only when you're using Spotify's web player (it plays, or is paused, in your browser) does it switch to that tab instead. Without the desktop app, it opens the web player. Links to Spotify pages (the title, artist, album and playlist lines) work the same way: they open in the app, which is started for them if needed, unless the web player is the one in use. If no tab is found, the other buttons open a new tab.
+
+## Sources
+
+The buttons under "Nothing playing" are the `sources` setting: names of sources, in order, separated by spaces. The default is `spotify soundcloud youtube elisa browser` (on a Mac, `music`, the Music app, instead of `elisa`). Streaming sources go in the first row and apps in the second. An app that isn't installed is left out on its own, so Elisa doesn't show without Elisa.
+
+Each source has a brand color, used for its button and for the source line under a playing track: green for Spotify, orange for SoundCloud, red for YouTube. `brand_colors = off` uses the theme's accent color for all of them instead.
+
+**Web players you can add,** besides those:
+
+| Name | Source |
+|---|---|
+| `spotify-web` | Spotify's web player, as a button of its own |
+| `apple-music` | Apple Music on music.apple.com |
+| `tidal` | TIDAL on listen.tidal.com |
+| `amazon-music` | Amazon Music, including its country sites |
+| `pandora` | Pandora |
+| `iheartradio` | iHeartRadio |
+
+For example, `sources = spotify youtube tidal browser`. Their button switches to the site's open tab, or opens it in your browser. While one of them plays, the source line shows its name, icon and color even without a button for it.
+
+**Make your own,** or change a built-in one, in `~/.config/music-viz/sources/<name>.source`. Yours wins over a built-in one with the same name. The built-in ones are in `/usr/share/music-viz/sources` (and `sources/optional`), to start from. For example, `~/.config/music-viz/sources/deezer.source`:
+
+```ini
+# Deezer's web player
+name = Deezer
+icon = 
+color = #a238ff
+row = streaming
+open = site https://www.deezer.com/
+sites = www.deezer.com
+```
+
+| Key | What it does |
+|---|---|
+| `name`, `icon` | The button's text and Nerd Font icon |
+| `color` | Its brand color, `#rrggbb` |
+| `row` | `streaming` (first row) or `apps` (second row) |
+| `open` | What the button does: `site <page>` (its tab, else the page), `app <command> [<window class>]` (start or bring forward an app; on a Mac a bundle id such as `com.apple.Music`), `command <command line>`, or one of the panel's own: `spotify`, `soundcloud`, `youtube`, `elisa`, `browser` |
+| `sites` | Sites that are this source while they play, separated by spaces |
+| `players` | Players that are this source, by the name `playerctl -l` gives them |
+
+Then add its name to `sources`, and restart the panel.
 
 ## Customize
 
@@ -216,6 +258,8 @@ The settings go in `~/.config/music-viz/config`, a text file with every setting 
 | `width`, `height` | `1008`, `490` | Window size in pixels |
 | `theme` | `default` | The colors, see [Themes](#themes) |
 | `hints` | `on` | `off` hides the lines suggesting the [browser script](#soundcloud-and-youtube) and the [Spotify extension](#spotify) |
+| `sources` | `spotify soundcloud youtube elisa browser` | The buttons under "Nothing playing", see [Sources](#sources) |
+| `brand_colors` | `on` | `off` shows the sources in the theme's accent color instead of their own |
 | `browser` | `default` | The browser that the browser, SoundCloud and YouTube buttons open: `default` is your system's default browser, or `firefox`, `zen`, `librewolf`, `chrome`, `chromium`, `brave`, `edge`, `vivaldi` or `opera` |
 | `font`, `font_size` | `FiraCode Nerd Font`, `12` | Text |
 | `opacity` | `0.6` | Background opacity, from 0 to 1 |
@@ -226,6 +270,7 @@ The settings go in `~/.config/music-viz/config`, a text file with every setting 
 | `off_color` | `#626271` | Buttons you can't use right now (grey, so you can still see them) |
 | `bar_colors` | Six colors | Visualizer, from bottom to top |
 | `label_colors` | `#bd5eff #5ef1ff` | The record's label when there's no cover art, top to bottom |
+| `hint_color` | `#bd5eff` | The lines suggesting the browser script and the Spotify extension: both in this one color |
 
 A color set in your config wins over the theme's, so you can change just one.
 
@@ -458,6 +503,7 @@ The relay for the add-ons only accepts connections from your own computer (`127.
 | `help-browser.html`, `help-spotify.html` | The pages the panel's hints open (served at `/help` and `/help/spotify`) |
 | `cava-loop.sh`, `cava.conf`, `visualizer.py` | Visualizers |
 | `themes/*.theme` | Built-in themes |
+| `sources.py`, `sources/*.source` | The sources: buttons, brand colors, sites (`sources/optional`: web players to add) |
 | `pin.py` | `--pin`, `--unpin` and popping out |
 | `music-viz --set-theme <name>` | Used by the paintbrush button: saves the choice and writes `~/.cache/music-viz/colors`, which the panel's scripts watch |
 | `config.example` | Settings and their defaults |

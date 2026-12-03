@@ -50,6 +50,21 @@ theme = default
 #hints = on
 
 
+# ---- Sources ----------------------------------------------------------------------------------------
+
+# Source buttons: The buttons under "Nothing playing", in order, separated by spaces (on a Mac,
+# music is the Music app). Apps that aren't installed are left out. Web players you can add:
+# spotify-web, apple-music, tidal, amazon-music, pandora, iheartradio. Your own go in
+# ~/.config/music-viz/sources, as <name>.source files: copy one of /usr/share/music-viz/sources to
+# start from.
+#sources = spotify soundcloud youtube elisa browser
+
+# Brand colors: Each source's button and the source under the track in its own color: green for
+# Spotify, orange for SoundCloud, red for YouTube. Off: in the theme's accent color, like the other
+# buttons.
+#brand_colors = on
+
+
 # ---- Colors -----------------------------------------------------------------------------------------
 #
 # Each one comes from the theme unless you set it here. Clear one to go back to the theme's.
@@ -79,3 +94,6 @@ theme = default
 # Record label: The record's label when the song has no cover art: a gradient of two colors, from
 # the top to the bottom.
 #label_colors = #bd5eff #5ef1ff
+
+# Setup hints: The line under the track that suggests the browser script or the Spotify extension.
+#hint_color = #bd5eff

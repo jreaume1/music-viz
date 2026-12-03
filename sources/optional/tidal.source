@@ -1,0 +1,7 @@
+# TIDAL's web player, in your browser
+name = TIDAL
+icon = 
+color = #33ffee
+row = streaming
+open = site https://listen.tidal.com/
+sites = listen.tidal.com tidal.com

@@ -1,0 +1,7 @@
+# iHeartRadio's web player, in your browser
+name = iHeartRadio
+icon = 
+color = #e31937
+row = streaming
+open = site https://www.iheart.com/
+sites = www.iheart.com iheart.com

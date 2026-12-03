@@ -1,0 +1,7 @@
+# Amazon Music's web player, in your browser (music.amazon.com and its country sites)
+name = Amazon Music
+icon = 
+color = #25d1da
+row = streaming
+open = site https://music.amazon.com/
+sites = music.amazon.com music.amazon.co.uk music.amazon.de music.amazon.fr music.amazon.it music.amazon.es music.amazon.ca music.amazon.co.jp music.amazon.com.au music.amazon.in music.amazon.com.br music.amazon.com.mx

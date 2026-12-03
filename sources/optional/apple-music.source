@@ -1,0 +1,7 @@
+# Apple Music's web player, in your browser
+name = Apple Music
+icon = 
+color = #fa2d48
+row = streaming
+open = site https://music.apple.com/
+sites = music.apple.com beta.music.apple.com

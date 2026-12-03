@@ -1,0 +1,7 @@
+# SoundCloud, in your browser: its tab, else the track you played last
+name = SoundCloud
+icon = 
+color = #ff5500
+row = streaming
+open = soundcloud
+sites = soundcloud.com www.soundcloud.com m.soundcloud.com

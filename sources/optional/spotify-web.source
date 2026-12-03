@@ -1,0 +1,7 @@
+# Spotify's web player, in your browser: for a button of its own, besides (or instead of) the desktop app's
+name = Spotify Web
+icon = 
+color = #1db954
+row = streaming
+open = site https://open.spotify.com/
+sites = open.spotify.com
