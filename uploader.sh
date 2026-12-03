@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # uploader.sh <YouTube|SoundCloud> <page-url> <title> <artist>
-# Prints 6 lines (empty if unknown):
-#   uploader-url / track-url / duration-seconds / album-title / album-url / album-type
+# Prints 7 lines (empty if unknown):
+#   uploader-url / track-url / duration-seconds / album-title / album-url / album-type / cover-url
 # uploader.sh <YouTubeList|SoundCloudList> <page-url>   prints the playlist's name (nothing if unknown),
 #                                                      then album, ep, ... if it's one of those (SoundCloud)
 src=$1 page=$2 title=$3 artist=$4
@@ -36,7 +36,7 @@ case $src in
   SoundCloudList) sc_api "/resolve?url=$(enc "$page")" 2>/dev/null | name ;;
   YouTube)
     [[ -n $page ]] && au=$(oembed https://www.youtube.com/oembed "$page")
-    printf '%s\n%s\n\n\n\n\n' "$au" "$page" ;;
+    printf '%s\n%s\n\n\n\n\n\n' "$au" "$page" ;;
   SoundCloud)
     tu=""
     # 1) tab is on the track's own page (soundcloud.com/<user>/<track>)
@@ -60,6 +60,11 @@ print(exact[0] if exact else "")' "$title" <<<"$html")
       # track details + the album/EP it's on, from SoundCloud's web API
       sc_api "/resolve?url=$(enc "$tu")" > "$CACHE/.sc_track.$$"
       id=$(python3 -Ic 'import json,sys;d=json.load(open(sys.argv[1]));print(d.get("id",""))' "$CACHE/.sc_track.$$" 2>/dev/null)
+      # the track's artwork, else the uploader's picture (as SoundCloud shows it), at 500x500
+      cover=$(python3 -Ic '
+import json,re,sys
+d=json.load(open(sys.argv[1])); u=d.get("artwork_url") or (d.get("user") or {}).get("avatar_url") or ""
+print(re.sub(r"-(large|t\d+x\d+|crop|original)\.(jpg|png)$", r"-t500x500.\2", u) if u.startswith("https://") else "")' "$CACHE/.sc_track.$$" 2>/dev/null)
       python3 -Ic '
 import json,sys
 d=json.load(open(sys.argv[1])); u=d.get("user",{})
@@ -73,10 +78,11 @@ c=json.load(sys.stdin).get("collection",[])
 if c: print(c[0]["title"]); print(c[0]["permalink_url"]); print(c[0].get("set_type") or "album")
 else: print(); print(); print()' 2>/dev/null || printf '\n\n\n'
       else printf '\n\n\n'; fi
+      printf '%s\n' "$cover"
     else
       # 3) unknown track: best guess at the uploader only
       user=$(curl -fsSL --max-time 10 -A "$UA" "https://soundcloud.com/search/people?q=$(enc "$artist")" |
              grep -oE '<li><h2><a href="/[^"/]+">' | head -1 | sed -E 's#.*href="/([^"]+)".*#\1#')
-      printf '%s\n\n\n\n\n\n' "${user:+https://soundcloud.com/$user}"
+      printf '%s\n\n\n\n\n\n\n' "${user:+https://soundcloud.com/$user}"
     fi ;;
 esac
