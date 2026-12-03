@@ -3,10 +3,29 @@
 # Takes the same options as music-viz (--pin, --unpin, --pop).
 src=$(dirname "$(readlink -f "$0")")
 
-if curl -fs --max-time 0.5 http://127.0.0.1:8974/alive >/dev/null; then
-  echo "music-viz-dev: a relay is already running on 127.0.0.1:8974 (probably the installed panel)." >&2
-  echo "music-viz-dev: close it first, or the add-ons will talk to that one instead of this source." >&2
+# a panel already running (only when starting one: not for --pin, --pop ...): this one takes its place.
+# Run by a systemd service of yours: that service is restarted (it runs this script). Else it's closed first
+run=${XDG_RUNTIME_DIR:-/tmp}/music-viz-panel
+if [[ -z ${1-} || ${1-} == --theme* ]] && [[ -z ${MUSICVIZ_REPLACING-} ]]; then
+  kitty=$(cat "$run/kitty" 2>/dev/null)
+  if [[ $kitty =~ ^[0-9]+$ ]] && kill -0 "$kitty" 2>/dev/null; then
+    launcher=$(ps -o ppid= -p "$kitty" 2>/dev/null | tr -d ' ')
+    unit=$(sed -n 's#.*/\([^/]*\.service\)$#\1#p' "/proc/$launcher/cgroup" 2>/dev/null | head -1)
+    mine=$(sed -n 's#.*/\([^/]*\.service\)$#\1#p' /proc/self/cgroup 2>/dev/null | head -1)      # (that service starting it: no)
+    if [[ -n $unit && $unit != "$mine" && -n $(systemctl --user show -p FragmentPath --value "$unit" 2>/dev/null) ]]; then
+      systemctl --user restart "$unit" && { echo "music-viz-dev: restarted $unit with this source"; exit 0; }
+    fi
+    kill "$kitty" 2>/dev/null
+    for _ in $(seq 50); do      # until it and its launcher have ended (they take the relay with them), 5 s at most
+      if kill -0 "$kitty" 2>/dev/null || { [[ -n $launcher ]] && kill -0 "$launcher" 2>/dev/null; }; then sleep 0.1; else break; fi
+    done
+  fi
+  if curl -fs --max-time 0.5 http://127.0.0.1:8974/alive >/dev/null; then
+    echo "music-viz-dev: a relay is still running on 127.0.0.1:8974 (another music-viz, or an old spotify-nav.service)." >&2
+    echo "music-viz-dev: the add-ons will talk to that one instead of this source." >&2
+  fi
 fi
+export MUSICVIZ_REPLACING=1      # (the copy below, and the detached start: don't do it again)
 
 # from a terminal: in a session of its own, like music-viz, so closing the terminal leaves the panel open
 # (here, as the copy of music-viz below goes away when this script ends)
