@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         music-viz: page volume (Safari)
+// @name         music-viz (Safari)
 // @namespace    music-viz.local
-// @version      1.8
-// @description  Page volume and playlists for Safari with the Userscripts extension: lets the music panel show and change the volume of the YouTube and SoundCloud players, show the playlist they play from and how far a YouTube video is. Idle until something plays; only talks to this computer.
+// @version      2.0
+// @description  For Safari with the Userscripts extension. Connects the music-viz panel to YouTube, YouTube Music and SoundCloud: its volume bar becomes the page's own volume, SoundCloud pages it links to open in the playing tab without stopping the music, and it shows how far a YouTube video is, the playlist you play from and when a SoundCloud ad plays. Idle until something plays; only talks to this computer.
 // @match        https://www.youtube.com/*
 // @match        https://music.youtube.com/*
 // @match        https://soundcloud.com/*
@@ -11,8 +11,9 @@
 // @inject-into  content
 // @run-at       document-start
 // ==/UserScript==
-// The same as ../../page-volume.user.js, for Safari, where the script can't reach into the page (no unsafeWindow):
+// The same as ../../music-viz.user.js, for Safari, where the script can't reach into the page (no unsafeWindow):
 // YouTube's player is asked through a little script put into the page, and without it, its slider and video are read.
+// One script for what were two (1.x): "page volume (Safari)" and "SoundCloud in-tab navigation (Safari)". Remove those.
 (function () {
   'use strict';
   const here = location.hostname, $ = (s) => document.querySelector(s);
@@ -208,6 +209,38 @@
       if (m || k || skip || said === 'focus') listen(); else setTimeout(listen, 300);      // (Safari can't switch to a tab from here)
     }, (why) => setTimeout(listen, why === 'timeout' ? 1000 : 3000));
   }
+  // SoundCloud: the panel's links open in this tab, the way SoundCloud's own links do, so the music keeps playing;
+  // and it says when an ad plays (it waits for the player bar, which comes after the page has loaded)
+  if (SC && window === window.top) (function () {
+    const links = {
+      track:  () => $('.playbackSoundBadge__titleLink'),
+      artist: () => $('.playbackSoundBadge__lightLink'),
+    };
+    // while audio ads play, SoundCloud marks its player's badge (is-adPlaying) and shows "Ad 1 of 2", in pieces
+    const adPlayingSimple = () => {
+      if ($('.playbackSoundBadge.is-adPlaying')) return true;
+      const c = $('.playControls');
+      return !!c && /(^|\n)\s*Ad\s+\d+\s+of\s+\d+/.test(c.innerText || '');
+    };
+    // In-app navigation to any soundcloud.com path: a real link click, routed by SoundCloud itself
+    function go(path) {
+      const a = document.createElement('a');
+      a.href = path; a.className = 'sc-link-primary'; a.style.display = 'none';
+      ($('.playbackSoundBadge') || document.body).appendChild(a);
+      a.click(); a.remove();
+    }
+    function poll() {
+      if (!$('.playbackSoundBadge') || !links.track()) return setTimeout(poll, 1000);
+      let ad = false; try { ad = adPlayingSimple(); } catch (e) {}
+      get('http://127.0.0.1:8974/pop?ch=sc&ad=' + (ad ? 1 : 0), 2000).then((r) => {
+        const cmd = r.trim();
+        if (cmd.startsWith('go:/')) go(cmd.slice(3));
+        else { const a = links[cmd] && links[cmd](); if (a) a.click(); }
+        setTimeout(poll, 400);
+      }, () => setTimeout(poll, 3000));
+    }
+    poll();
+  })();
   // SoundCloud's player may already be running by the time this script is, and is never put into the page
   if (SC) setInterval(() => { if (!started && scPlaying()) { started = true; poll(); } }, 1000);
 })();

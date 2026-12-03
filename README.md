@@ -81,7 +81,7 @@ macOS asks for these the first time. Nothing that's recorded is saved or sent an
 |---|---|---|
 | **music-viz** would like to record your Mac's audio | The visualizer, and scratching | The visualizer stays flat, and scratching has only the empty record's sound |
 | **Terminal** wants to control **Spotify** or **Music** | Their position, volume and covers, and the buttons | The panel uses what macOS itself says plays, without a volume |
-| **Terminal** wants to control your **browser** | To find out which site plays | YouTube and SoundCloud show up as just the browser. With the browser scripts, it isn't needed |
+| **Terminal** wants to control your **browser** | To find out which site plays | YouTube and SoundCloud show up as just the browser. With the browser script, it isn't needed |
 
 If the first one never shows up, or the visualizer stays flat: open **System Settings > Privacy & Security > Screen & System Audio Recording**. Under **System Audio Recording Only**, click **+** and choose `mac/build/music-viz.app` in the folder you cloned. If it's still flat, add Terminal there too. Then restart the panel.
 
@@ -93,7 +93,7 @@ git pull
 mac/install.sh
 ```
 
-When the helper is built again, macOS asks once more for permission to record. Then restart the panel, and reinstall the [browser scripts](#soundcloud-and-youtube) if they changed.
+When the helper is built again, macOS asks once more for permission to record. Then restart the panel, and reinstall the [browser script](#soundcloud-and-youtube) if it changed.
 
 ### Uninstall
 
@@ -107,41 +107,44 @@ Then delete the folder. Remove **music-viz** in System Settings under **System A
 ## Players
 
 - **Spotify and Music** (Apple Music): everything, including the volume.
-- **Everything else:** what macOS shows in its own Now Playing. That's one app at a time, and its buttons only work for that one. There's no volume slider for these, except for YouTube and SoundCloud with the browser scripts.
-- **YouTube and SoundCloud:** install the [browser scripts](#soundcloud-and-youtube) for their volume, playlists, links and ads.
+- **Everything else:** what macOS shows in its own Now Playing. That's one app at a time, and its buttons only work for that one. There's no volume slider for these, except for YouTube and SoundCloud with the browser script.
+- **YouTube and SoundCloud:** install the [browser script](#soundcloud-and-youtube) for their volume, progress, playlists, links and ads.
 - **Local files** play as in any other app: their own tags and folders aren't read.
 
 ## Optional add-ons
 
 ### SoundCloud and YouTube
 
-These browser scripts let the panel control the volume on YouTube, YouTube Music and SoundCloud pages, show the [playlist](#playlists) you're playing from, and recognize SoundCloud's ads. On SoundCloud, they also open track, artist and album pages without stopping the music. Start `music-viz` first and leave it running: it serves the scripts from your own computer.
+The **music-viz script** connects the panel to your YouTube, YouTube Music and SoundCloud tabs. It runs in a free extension: Userscripts in Safari, Violentmonkey in other browsers. Without it, the panel only knows what macOS and your browser tell it. With it:
 
-While YouTube or SoundCloud plays in a browser without them, the panel shows an **ⓘ Add Violentmonkey + browser scripts** line (**Userscripts** in Safari) under the track. Click it for a page that explains them and links to both scripts. It goes away once they work; `hints = off` hides it for good.
+- **The volume bar is the site's own volume.** Without the script, a browser's volume bar is grey: macOS can't change it. With it, the bar and the site's slider stay in sync both ways: drag one and the other follows.
+- **SoundCloud links keep the music playing.** The song, artist, album and playlist in the panel open in the SoundCloud tab that's playing, just like a link inside SoundCloud, instead of in a new tab.
+- **YouTube shows its time and progress,** read from YouTube's own player, so the progress bar, seeking and rewind work.
+- **Playlist names**, even of private playlists and mixes ([Playlists](#playlists)), the right tab for the buttons on the empty panel, and grey skip and seek buttons while a SoundCloud ad plays.
+
+While YouTube or SoundCloud plays in a browser without the script, the panel shows an **ⓘ Add Violentmonkey + browser script** line (**Userscripts** in Safari) under the track. Click it for a page that explains all this and installs the script. The line goes away once the script works; `hints = off` hides it for good. Start `music-viz` first and leave it running: it serves the script from your own computer.
 
 **In Safari,** with the free [Userscripts](https://apps.apple.com/app/userscripts/id1463298887) extension:
 
 1. Install **Userscripts** from the App Store and open it once. In Safari, turn it on in **Settings > Extensions**, and allow it on youtube.com and soundcloud.com (or on every website).
-2. Open each link in Safari, click the Userscripts button in the toolbar and install the script it found:
-   - [Page volume and playlists (Safari)](http://127.0.0.1:8974/safari/page-volume.user.js)
-   - [SoundCloud links and ad detection (Safari)](http://127.0.0.1:8974/safari/soundcloud-nav.user.js)
+2. Open [the music-viz script for Safari](http://127.0.0.1:8974/safari/music-viz.user.js), click the Userscripts button in the toolbar and install the script it found.
 3. Reload any open YouTube and SoundCloud tabs.
 
 In Safari, seeking from the panel goes through the site's own player, so the song carries on smoothly. SoundCloud's previous and next work even when macOS doesn't offer them. Safari can't switch to the tab: the panel brings Safari to the front instead.
 
-**In Firefox, Chrome and others,** with Violentmonkey:
+**In Firefox, Zen, Chrome and others,** with Violentmonkey:
 
-1. Install Violentmonkey for [Firefox](https://addons.mozilla.org/firefox/addon/violentmonkey/) or [another browser](https://violentmonkey.github.io/get-it/).
-2. Open each link and click **Install**:
-   - [Page volume and playlists](http://127.0.0.1:8974/page-volume.user.js)
-   - [SoundCloud links and ad detection](http://127.0.0.1:8974/soundcloud-nav.user.js)
+1. Install Violentmonkey for [Firefox or Zen](https://addons.mozilla.org/firefox/addon/violentmonkey/) or [another browser](https://violentmonkey.github.io/get-it/).
+2. Open [the music-viz script](http://127.0.0.1:8974/music-viz.user.js) and click **Install**.
 3. Reload any open YouTube and SoundCloud tabs. If Violentmonkey asks to allow requests to `127.0.0.1`, allow them.
 
-To see which version you have, open the script in Userscripts or Violentmonkey and look at its `@version` line. After an update, open the links again, install over the old ones and reload the tabs.
+**Had the two older scripts?** Before 1.3, music-viz came with two: "page volume" and "SoundCloud in-tab navigation" (each with "(Safari)" in Safari). The music-viz script (2.0) does what both did: after installing it, remove those two in Userscripts or Violentmonkey. To see which version you have, look at the script's `@version` line. After an update, open the link again, install over the old one and reload the tabs.
 
 ### Spotify
 
-Normally, clicking a Spotify track, artist or album opens your browser. With [Spicetify](https://spicetify.app/), it opens in the Spotify app and your music keeps playing. The panel also shows the playlist (or Liked Songs) you're playing from.
+Normally, clicking a Spotify track, artist or album opens Spotify's website in your browser. With [Spicetify](https://spicetify.app/) and the music-viz extension, it opens in the Spotify app and your music keeps playing. The panel also shows the playlist (or Liked Songs) you're playing from.
+
+While Spotify plays without the extension, the panel shows an **ⓘ Add Spicetify + Spotify extension** line under the track. Click it for a page with these steps and buttons to copy each command. `hints = off` hides it.
 
 1. Install Spicetify, then open Spotify, log in once and close it:
 
@@ -167,14 +170,14 @@ When a song plays from a playlist, the panel shows its name above the source lin
 | Source | What it needs | Clicking the playlist |
 |---|---|---|
 | Spotify | The [Spotify add-on](#spotify) | Opens it in the Spotify app |
-| SoundCloud | The [Page volume and playlists](#soundcloud-and-youtube) script | Opens it in the playing tab with the SoundCloud links script, otherwise in a new tab |
+| SoundCloud | The [music-viz script](#soundcloud-and-youtube) | Opens it in the playing tab |
 | YouTube | The same script | Opens it in a new tab. Mixes jump to the playing tab |
 
 - **Spotify:** playlists and Liked Songs. Albums have their own line.
 - **SoundCloud:** sets and playlists. Albums and EPs are shown on the album line instead. A private set shows the name from its address, and a personal mix shows as "SoundCloud playlist".
 - **YouTube:** playlists, albums, mixes, Watch later and Liked videos. Public names are looked up on YouTube. Private playlists and mixes get their name from the page through the script; without it they show as "Playlist" or "Mix".
 
-The Spotify, SoundCloud and YouTube buttons on the empty panel look for a tab of that site that has played something (with the page volume script), then open the app or a new tab. The Spotify button goes to the Spotify app first if it's running.
+The Spotify, SoundCloud and YouTube buttons on the empty panel look for a tab of that site that has played something (with the music-viz script), then open the app or a new tab. The Spotify button goes to the Spotify app first if it's running.
 
 ## Customize
 
@@ -189,7 +192,7 @@ cp config.example ~/.config/music-viz/config
 |---|---|---|
 | `width`, `height` | `1008`, `490` | Window size in pixels |
 | `theme` | `default` | The colors, see [Themes](#themes) |
-| `hints` | `on` | `off` hides the line suggesting the [browser scripts](#soundcloud-and-youtube) |
+| `hints` | `on` | `off` hides the lines suggesting the [browser script](#soundcloud-and-youtube) and the [Spotify extension](#spotify) |
 | `browser` | `auto` | The browser that the browser, SoundCloud and YouTube buttons open: `auto` is your default browser, or `safari`, `firefox`, `zen`, `chrome`, `chromium`, `brave`, `edge`, `vivaldi`, `opera`, `arc` or `librewolf` |
 | `font`, `font_size` | `FiraCode Nerd Font`, `12` | Text |
 | `opacity` | `0.6` | Background opacity, from 0 to 1 |
@@ -268,7 +271,7 @@ While the panel is pinned, the icon at its top right makes it an ordinary window
 |---|---|---|---|
 | Record | Drag to scratch | 1/8 turn | 5/8 turn, and dragging turns it 5 times as far |
 | Progress bar | Seek | 2 seconds | 10 seconds |
-| Volume bar | Change the volume. Grey and full when the panel can't change it, such as a browser without the [page volume script](#soundcloud-and-youtube) | 1% | 5% |
+| Volume bar | Change the volume. Grey and full when the panel can't change it, such as a browser without the [music-viz script](#soundcloud-and-youtube) | 1% | 5% |
 | Title, artist, album, playlist, source, ⓘ hint | Click to open the page or jump to the playing app (it lights up under the mouse) | | |
 | Previous, play/pause, next | Click to control playback | | |
 | Gear at the top right, next to the cross | Click to [edit the settings](#customize) | | |
@@ -368,9 +371,9 @@ These were taken at 1008x490 with the default colors and an opaque background. S
 | Problem | Try this |
 |---|---|
 | The visualizer is flat | Allow **music-viz** to record your Mac's audio: see [Permissions](#permissions) |
-| A song in the browser shows as just the browser | Allow Terminal to control the browser, or install the [browser scripts](#soundcloud-and-youtube) |
-| The SoundCloud or YouTube volume, seeking or ads don't work | Check the browser script's version and reload the tab |
-| The links for the browser scripts don't open | Start `music-viz` first: it serves them |
+| A song in the browser shows as just the browser | Allow Terminal to control the browser, or install the [browser script](#soundcloud-and-youtube) |
+| The SoundCloud or YouTube volume, seeking or ads don't work | Check that the music-viz script is installed and on, and reload the tab. Remove the two older scripts if you still have them |
+| The link for the browser script doesn't open | Start `music-viz` first: it serves it |
 | A visualizer drops back to cava | Look in `~/.cache/music-viz/visualizer.log` |
 | Clicking does nothing | Look in `~/.cache/music-viz/click.log` and `mouse.log` |
 | Spotify links open the browser | Check that the Spicetify extension is applied and `music-viz` is running |
@@ -406,7 +409,7 @@ The panel is the same one as on Linux. macOS has no MPRIS, PulseAudio or `player
 | `mac/helper.m` | Records the audio for the visualizer and scratching, plays scratching back, and runs AppleScript |
 | `mac/bin/*` | Stand-ins for `playerctl`, `pactl`, `parec` and other Linux commands |
 | `mac/pin.py`, `mac/popout.py`, `mac/panel.sh` | `--pin`, `--unpin` and popping out |
-| `mac/safari/*.user.js` | The browser scripts for Safari's Userscripts |
+| `mac/safari/music-viz.user.js` | The browser script for Safari's Userscripts |
 | `music-viz` | Reads the config, then starts the relay and kitty |
 | `nowplaying.sh` | Draws the panel |
 | `panel-mouse.py` | Handles clicks, drags and scrolling |
@@ -416,7 +419,8 @@ The panel is the same one as on Linux. macOS has no MPRIS, PulseAudio or `player
 | `make-record.sh`, `make-volbar.py`, `make-seekbar.py` | Draw the record and the bars |
 | `uploader.sh` | Looks up YouTube and SoundCloud pages, playlist names and SoundCloud cover art |
 | `spotify-nav-server.py` | Relay between the panel and the add-ons |
-| `*.user.js`, `musicviz-nav.js` | Browser scripts and Spicetify extension |
+| `music-viz.user.js`, `musicviz-nav.js` | Browser script and Spicetify extension |
+| `help-browser.html`, `help-spotify.html` | The pages the panel's hints open (served at `/help` and `/help/spotify`) |
 | `cava-loop.sh`, `cava.conf`, `visualizer.py` | Visualizers |
 | `themes/*.theme` | Built-in themes |
 | `pin.py`, `session.conf` | Hand `--pin` to `mac/pin.py`; the panel's two windows |

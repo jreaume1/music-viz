@@ -197,7 +197,7 @@ sc_browser = ("", "")         # the browser that last played SoundCloud: (name, 
 sc_skips = False              # whether the SoundCloud page playing presses next and previous itself (Safari's script)
 def soundcloud(url): return (urllib.parse.urlparse(url or "").hostname or "").endswith("soundcloud.com")
 def adverts():
-    """SoundCloud's ads: macOS says nothing plays meanwhile (Safari), but soundcloud-nav.user.js tells the relay. The
+    """SoundCloud's ads: macOS says nothing plays meanwhile (Safari), but music-viz.user.js tells the relay. The
     browser shows them then, as an ad from SoundCloud (nowplaying.sh asks the relay too, and says so)."""
     global sc_browser, sc_skips
     with lock: url = players.get(current, BLANK)["url"] if current else ""

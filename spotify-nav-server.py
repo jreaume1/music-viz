@@ -3,10 +3,10 @@
   Spotify  (Spicetify extension musicviz-nav.js):  /push?path=/artist/ID   -> /pop
   /ctx?path=&name=  the extension says which playlist is playing (only taken from the Spotify app)
   /playlist     -> its page and name, one per line. Needs an X-Music-Viz header, like /setvol
-  SoundCloud (userscript soundcloud-nav.user.js):  /push?ch=sc&cmd=track   -> /pop?ch=sc
+  SoundCloud (userscript music-viz.user.js):  /push?ch=sc&cmd=track   -> /pop?ch=sc
   /alive?ch=sc  -> "1" if the SoundCloud userscript polled in the last 3 s
   /ad?ch=sc     -> "1" while the userscript reports an ad is playing
-  Volume of web pages (userscript page-volume.user.js, any site):
+  Volume of web pages (userscript music-viz.user.js):
   /page?id=&host=&top=&vol=&muted=&playing=&t=&d=&v=  a page reports in; the reply is "vol:NN" if it should change
                 (t, d, v: YouTube's position and length in ms and the video's id, if it knows them)
   /want?id=     -> like the reply of /page, but waits for a change (pages pass w=0 to /page then)
@@ -23,10 +23,11 @@
   /src?id=&from=&fname=  that page says which playlist it plays from: path of the set (SoundCloud) or list id
                 (YouTube), and its name if known. Needs an X-Music-Viz header, like /setvol
   /from?host=   -> those two, one per line, for the page /vol would take. Needs the header too
-  /soundcloud-nav.user.js, /page-volume.user.js  -> the userscripts (Violentmonkey installs them)
-  /safari/soundcloud-nav.user.js, /safari/page-volume.user.js  -> the same for Safari's Userscripts (macOS)
-  /help         -> a page about them: what they add and how to install them (the panel's hint opens it)"""
-import os, re, threading, time, unicodedata, http.server, urllib.parse
+  /music-viz.user.js  -> the userscript (Violentmonkey installs it); the addresses of the two it replaced give it too
+  /safari/music-viz.user.js  -> the same for Safari's Userscripts (macOS); also at the two old Safari addresses
+  /musicviz-nav.js    -> the Spotify extension (Spicetify), to download into Spicetify's Extensions folder
+  /help, /help/spotify -> what they add and how to install them (the panel's hints open these)"""
+import os, re, sys, threading, time, unicodedata, http.server, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 OK = {"": re.compile(r'^/((track|album|artist|playlist)/[A-Za-z0-9]{10,40}|collection/tracks)$'),
       "sc": re.compile(r'^(track|artist|go:/(?!/)[A-Za-z0-9_./:-]{1,200})$')}        # not //: that would be another site
@@ -193,13 +194,15 @@ class H(http.server.BaseHTTPRequestHandler):
         if u.path == "/playing": return self.reply(getplaying() if self.headers.get("X-Music-Viz") else "")
         if u.path == "/setvol":
             return self.reply(setvol(host, q.get("pct", [""])[0]) if self.headers.get("X-Music-Viz") else "")
-        if u.path == "/help":
-            return self.reply(open(os.path.join(HERE, "browser-scripts.html"), encoding="utf-8").read(), "text/html; charset=utf-8")
-        if u.path in ("/soundcloud-nav.user.js", "/page-volume.user.js"):
-            return self.reply(open(os.path.join(HERE, u.path[1:])).read(),
-                              "text/javascript")
-        if u.path in ("/safari/soundcloud-nav.user.js", "/safari/page-volume.user.js"):      # (for Userscripts, macOS)
-            return self.reply(open(os.path.join(HERE, "mac", u.path[1:])).read(), "text/javascript")
+        if u.path in ("/help", "/help/spotify"):      # (body class: the instructions for this system)
+            page = open(os.path.join(HERE, "help-spotify.html" if u.path.endswith("spotify") else "help-browser.html"), encoding="utf-8").read()
+            return self.reply(page.replace("{{OS}}", "mac" if sys.platform == "darwin" else "linux"), "text/html; charset=utf-8")
+        if u.path in ("/music-viz.user.js", "/page-volume.user.js", "/soundcloud-nav.user.js"):
+            return self.reply(open(os.path.join(HERE, "music-viz.user.js"), encoding="utf-8").read(), "text/javascript")
+        if u.path == "/musicviz-nav.js":
+            return self.reply(open(os.path.join(HERE, "musicviz-nav.js"), encoding="utf-8").read(), "text/javascript")
+        if u.path in ("/safari/music-viz.user.js", "/safari/soundcloud-nav.user.js", "/safari/page-volume.user.js"):      # (Userscripts, macOS)
+            return self.reply(open(os.path.join(HERE, "mac", "safari", "music-viz.user.js"), encoding="utf-8").read(), "text/javascript")
         self.reply("")
     def log_message(self, *a): pass
 http.server.ThreadingHTTPServer(("127.0.0.1", 8974), H).serve_forever()

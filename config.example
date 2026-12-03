@@ -15,7 +15,8 @@ theme = default
 # edge, vivaldi, opera, safari (macOS), arc (macOS)
 browser = auto
 
-# A hint under the track while YouTube or SoundCloud plays without the browser scripts: on or off
+# A hint under the track while YouTube or SoundCloud plays without the browser script, or Spotify without the
+# Spicetify extension: on or off
 hints = on
 
 # Font
