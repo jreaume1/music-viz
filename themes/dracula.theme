@@ -1,0 +1,9 @@
+# Dracula: pink, cyan and purple on deep grey
+background = #282a36
+foreground = #f8f8f2
+main_color = #ff79c6
+accent_color = #8be9fd
+dim_color = #6272a4
+off_color = #44475a
+bar_colors = #8be9fd #50fa7b #f1fa8c #ffb86c #ff79c6 #bd93f9
+label_colors = #bd93f9 #ff79c6

@@ -12,7 +12,7 @@ case $url in
 esac
 # no cover, or not one ImageMagick can read: the plain gradient label
 magick identify cover.src >/dev/null 2>&1 ||
-  { magick -size 300x300 gradient:'#bd5eff-#5ef1ff' cover.src.png && mv cover.src.png cover.src; }
+  { magick -size 300x300 gradient:"${MUSICVIZ_LABEL:-#bd5eff-#5ef1ff}" cover.src.png && mv cover.src.png cover.src; }
 S=320; L=172; H=$((S/2))                         # disc size, label size
 # circular label from the cover
 magick 'cover.src[0]' -resize ${L}x${L}^ -gravity center -extent ${L}x${L} \
