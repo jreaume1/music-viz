@@ -187,7 +187,7 @@ cp config.example ~/.config/music-viz/config
 |---|---|---|
 | `width`, `height` | `1008`, `490` | Window size in pixels |
 | `theme` | `default` | The colors, see [Themes](#themes) |
-| `browser` | `auto` | The browser that the browser, SoundCloud and YouTube buttons open: `auto` is your default browser, or `safari`, `firefox`, `chrome`, `chromium`, `brave`, `edge`, `vivaldi`, `opera`, `arc` or `librewolf` |
+| `browser` | `auto` | The browser that the browser, SoundCloud and YouTube buttons open: `auto` is your default browser, or `safari`, `firefox`, `zen`, `chrome`, `chromium`, `brave`, `edge`, `vivaldi`, `opera`, `arc` or `librewolf` |
 | `font`, `font_size` | `FiraCode Nerd Font`, `12` | Text |
 | `opacity` | `0.6` | Background opacity, from 0 to 1 |
 | `background`, `foreground` | `#202020`, `#dddddd` | Background color, plain text |
