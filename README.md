@@ -14,6 +14,7 @@ This is the Linux version, on `main`. The Mac version is on the [`macos`](https:
 - **Spins back** like a DJ: the round arrow throws the record back to the start of the song.
 - **Gives you controls:** previous, play/pause, next, a seek bar and a volume slider.
 - **Switches visualizers** with a click. See [Visualizers](#visualizers).
+- **Comes in themes,** ten to pick from with the paintbrush under the visualizer, or your own. See [Themes](#themes).
 - **Takes you there:** click the title, artist, album or source to open its page or jump to the app that's playing.
 - **Shows the playlist** you're playing from on Spotify, SoundCloud or YouTube, with a link to it. See [Playlists](#playlists).
 - **Remembers what played last.** Pausing keeps that app on the panel for 15 seconds, even if other players are paused too. Then it shows "Nothing playing".
@@ -81,7 +82,7 @@ Recommended extras, for icons, window raising on Plasma and PipeWire audio:
 sudo pacman -S --needed ttf-firacode-nerd qt6-tools pipewire-pulse
 ```
 
-Now play something and run `music-viz`, or open **Music Viz** from your app menu.
+Now play something and run `music-viz`, or open **Music Viz** from your app menu. Started from a terminal, the panel keeps running when you close that terminal; its messages go to `~/.cache/music-viz/panel.log`.
 
 That's all you need. The two add-ons below are optional.
 
@@ -286,6 +287,8 @@ On Plasma, the icon at the top right of the panel keeps it in view. It works whe
 | Normal window (how it starts) | Stays above other windows, on every desktop | Becomes an ordinary window again |
 | Pinned with `--pin` | Moves to the middle of the screen, above other windows, with a titlebar. You can move and resize it | Goes back to its corner, size and place below other windows |
 
+A window rule of your own for the panel (window class `pinned-music`, made in System Settings) counts as pinned too: popping out loosens it the same way, and putting it back restores it as you made it.
+
 - **Fullscreen with nothing playing?** The app you open from the panel goes over it. The panel is above other windows again when you leave fullscreen.
 - **Panel covered?** Right-click music-viz in the application launcher and choose **Pop out / put back**, or run `music-viz --pop`.
 - **Closed it while popped out?** It's put back whenever it closes or starts.
@@ -297,18 +300,16 @@ On Plasma, the icon at the top right of the panel keeps it in view. It works whe
 | Record | Drag to scratch | 1/8 turn | 5/8 turn, and dragging turns it 5 times as far |
 | Progress bar | Seek | 2 seconds | 10 seconds |
 | Volume bar | Change the volume | 1% | 5% |
-| Title, artist, album, playlist, source | Click to open the page or jump to the playing app | | |
+| Title, artist, album, playlist, source | Click to open the page or jump to the playing app (it lights up under the mouse) | | |
 | Previous, play/pause, next | Click to control playback | | |
 | Icon at the top right (Plasma) | Click to [pop the panel out](#pop-it-out) or put it back | | |
 | Cross at the top right (while pinned) | Click to close the panel | | |
-| Visualizer | | The next one or the one before | |
 | Arrows and the visualizer's name under it | Click the arrows to cycle, the name to open the menu | | |
 | Paintbrush under the visualizer | Click to [choose a theme](#themes) | | |
 | Corners under the visualizer | Click to show only the visualizer, or both again | | |
-| Crossed-out eye under the visualizer | Click to hide the visualizer | | |
 | Chart at the top right | Click to hide the visualizer or show it again | | |
 
-Scrolling up goes forward or louder. A title, artist, album or playlist that doesn't fit slides back and forth.
+Scrolling up goes forward or louder. Links light up when the mouse is over them: the title, artist and album, and the apps under "Nothing playing". A title, artist, album or playlist that doesn't fit slides back and forth.
 
 ### Scratching
 

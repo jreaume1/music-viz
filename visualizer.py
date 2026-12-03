@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The visualizer under the panel. The bar below it has arrows to cycle through them, the name between them opens
-the menu, which Enter opens too, and a button opens the themes. Scrolling over it and Left and Right cycle too; Up
-and Down go from group to group. Space plays or pauses.
+the menu, which Enter opens too, and a button opens the themes. Left and Right cycle too;
+Up and Down go from group to group. Space plays or pauses.
 The first is cava. The others are live takes on the visualizers of LSaO (Linear Spectrum and Oscilloscope
 Visualizer) by Aaron F. Bianchi, https://github.com/aaronfbianchi/LSaO-visualizer, drawn with braille dots.
 They were written from its description: none of its code is used."""
@@ -367,8 +367,8 @@ def chosen(wait):
             if state("view") == "player": view("player")      # hidden: it comes back
             return "menu"
         if b in ("up", "down"): return b
-        if b in (65, "right"): return 1      # 65, 64: scrolled down, up
-        if b in (64, "left"): return -1
+        if b == "right": return 1            # (not scrolling: a trackpad does that too easily)
+        if b == "left": return -1
         if b not in (0, 2): continue
         cols, rows = os.get_terminal_size(1); left, right, m, t, only = bar_at(cols)
         if y < rows or b != 0: continue      # (clicking the visualizer itself does nothing)
