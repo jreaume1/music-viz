@@ -1,12 +1,12 @@
 #!/bin/sh
 # Starts the music panel on macOS: the same one as on Linux (../music-viz), with bin/ standing in for the commands
-# macOS doesn't have. See MACOS.md.
+# macOS doesn't have. See README.md.
 #   music-viz            start the panel
 #   music-viz --check    what works here, to report a problem (play something first)
 #   music-viz --pin <place>, --unpin, --pop    as on Plasma (mac/pin.py)
 mac=$(cd "$(dirname "$0")" && pwd -P) || exit 1
 for brew in "$(command -v brew)" /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$brew" ] && break; done
-[ -x "$brew" ] || { echo "music-viz: this needs Homebrew, see MACOS.md" >&2; exit 1; }
+[ -x "$brew" ] || { echo "music-viz: this needs Homebrew, see README.md" >&2; exit 1; }
 MUSICVIZ_BREW=$("$brew" --prefix); MUSICVIZ_SHARE=${mac%/*}
 MUSICVIZ_HELPER=$mac/build/music-viz.app/Contents/MacOS/music-viz-helper
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz; XDG_RUNTIME_DIR=$cache/run
