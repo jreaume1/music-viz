@@ -604,7 +604,7 @@ def cava(i):
                 data = left + data; cut = CUT.search(data)   # never draw the bar inside a sequence
                 left = data[cut.start():] if cut else b""
                 data = data[:cut.start()] if cut else data
-            if data: sys.stdout.buffer.write(lower(data, top, size[0][1] - 1 - top)); sys.stdout.buffer.flush()
+            if data: sys.stdout.buffer.write(lower(data, size[1], size[0][1] - 1 - size[1])); sys.stdout.buffer.flush()      # (as cava was told: see want)
             if b"J" in data or b"?1049" in data or time.monotonic() - drawn > 1 or icons_moved() or hovered():      # cleared, or once a second
                 if retheme(): return 0                       # again, with the new theme's colors
                 if not left: write(over(bar(i))); drawn = time.monotonic()

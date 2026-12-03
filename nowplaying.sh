@@ -84,7 +84,7 @@ mid() { len_of "$1"; local n=$(($2 - REPLY / 2 - $3)); printf -v REPLY '%*s%s' $
 row() {   # print a text row beside the record, centered (but the icon in row 1)
   local n=$1 s=$2
   if ((n > 1)); then n=$((TR + n - 2)); ((n < CTRL)) || return; mid "$s" $TC $TX; s=$REPLY; fi
-  save "row$n" "$s"; lit "$s"; printf '\e[%d;%dH\e[K%s' "$n" "$TX" "$REPLY"; }
+  save "row$n" "$s"; lit "$s"; printf '\e[%d;%dH\e[K%s' "$n" "$TX" "$REPLY"; ((n == CTRL - 1)) && tip; return 0; }
 NOUL=$'\e[24m\e[59m'
 NARROW=$''      # icons no wider than a cell (in FiraCode Nerd Font): kitty draws them in one, not two
 lit() {   # $1 with the link under the mouse underlined and in the main color, as panel-mouse.py's lit() draws it
@@ -111,10 +111,10 @@ ctl() {   # $1 = buttons, level with the volume; $2 = time, progress bar and len
   mid "$1" $c $CX; save "row$VOL" "$REPLY"; n=$REPLY; len_of "$n"; c=$((VX - CX - REPLY)); lit "$n"      # (the button under the mouse)
   locked printf '\e[%d;%dH%s%*s' "$VOL" "$CX" "$REPLY" $((c > 0 ? c : 0)) ""      # (up to the volume)
   [[ -e $RUN/drag-seek ]] && return
-  # the mouse on the progress bar: where a click goes, in place of the time (panel-mouse.py)
-  local at=""; ((seek_on)) && [[ -s $RUN/hover-seek ]] && read -r at < "$RUN/hover-seek"
-  [[ $at =~ ^\ *[0-9:]+$ ]] && at=$(printf '\e[%d;%dH%s%s%s' "$CTRL" "$CX" "$C" "$at" "$R") || at=""
-  save "row$CTRL" "$2"; locked printf '\e[%d;%dH\e[K%s%s' "$CTRL" "$CX" "$2" "$at"; }
+  save "row$CTRL" "$2"; locked printf '\e[%d;%dH\e[K%s' "$CTRL" "$CX" "$2"; }
+tip() {   # the mouse on the progress bar: the time a click goes to, above it (panel-mouse.py), kept over that row's text
+  local at c; ((seek_on)) && [[ -s $RUN/hover-seek ]] && read -r at c < "$RUN/hover-seek"
+  [[ $at =~ ^[0-9:]+$ && $c =~ ^[0-9]+$ ]] && printf '\e[%d;%dH%s%s%s' $((CTRL - 1)) "$c" "$C" "$at" "$R"; return 0; }
 idle_ctl() { IDLE_CTL=""; ((SB)) && IDLE_CTL+="${C} $(link musicviz://spinback/ $'\uf0e2')    "; IDLE_CTL+="${D}"; IDLE_CTL+=" "$'\uf04a'"     "$'\uf04b'"     "$'\uf04e'" ${R}"; }      # the buttons, while there's nothing to control
 barw() { bw=$((G - 6 - 2 * $1)); ((bw < 5)) && bw=5; SX=$((CX + $1 + 2)); }   # progress bar between the times, each $1 wide
 fit() {   # fits everything to the pane: record and text, progress bar, volume and buttons (text without a row left is dropped)
@@ -208,7 +208,7 @@ volrow() { [[ -e $RUN/drag-vol ]] && return; save vol "$1"
   [[ $at =~ ^[0-9]{1,3}%$ ]] && printf -v at '\e[%d;%dH%s%-4s%s' "$VOL" $((VX + 12)) "$C" "$at" "$R" || at=""
   locked printf '\e[%d;%dH%16s\e[%d;%dH%s%s%s' "$VOL" "$VX" "" "$VOL" "$VX" "$1" "$pic" "$at"; }
 # progress bar picture (make-seekbar.py): draw_seek moves it on between the redraws of its row
-seek_on=0; seek_p64=""; bar_hold=0; disp_key=""; disp_ms=0; disp_at=0
+seek_on=0; seek_p64=""; seek_d64=""; bar_hold=0; disp_key=""; disp_ms=0; disp_at=0
 clear_seek() { ((seek_on)) && printf '\e_Ga=d,d=I,i=%d,q=2\e\\\e_Ga=d,d=I,i=7004,q=2\e\\\e_Ga=d,d=I,i=7005,q=2\e\\' $SEEK_ID; seek_on=0
   rm -f "$RUN/hover-seek"; }      # (7004: panel-mouse.py's light bar up to the mouse; 7005: the played part, over that)
 draw_seek() {
@@ -219,11 +219,14 @@ draw_seek() {
   local t=${EPOCHREALTIME/./} ms f W=$((bw * 10)); t=${t:0:-3}; ms=$disp_ms
   [[ $st == Playing ]] && ms=$((ms + t - disp_at))
   f=$((ms * W / (len / 1000))); ((f < 0)) && f=0; ((f > W)) && f=$W
+  save seekpos "$disp_ms $disp_at $st $((len / 1000)) $bw"      # (panel-mouse.py draws the dot from it, as the mouse comes)
   printf '\e[%d;%dH\e_Ga=T,f=100,t=f,i=%d,p=1,x=%d,y=0,w=%d,h=20,c=%d,r=1,C=1,q=2;%s\e\\' \
     $CTRL $SX $SEEK_ID $((W - f)) $W $bw "$seek_b64"
-  # the played part again, over panel-mouse.py's light bar up to the mouse: that shows only ahead of it
-  [[ -n $seek_p64 ]] && printf '\e_Ga=T,f=100,t=f,i=7005,p=1,x=%d,y=0,w=%d,h=20,c=%d,r=1,C=1,z=2,q=2;%s\e\\' \
-    $((W - f)) $W $bw "$seek_p64"
+  # the played part again, over panel-mouse.py's light bar up to the mouse: that shows only ahead of it. With the
+  # mouse on the bar, with a dot where the song is
+  local pic=$seek_p64; [[ -e $RUN/hover-seek && -n $seek_d64 ]] && pic=$seek_d64
+  [[ -n $pic ]] && printf '\e_Ga=T,f=100,t=f,i=7005,p=1,x=%d,y=0,w=%d,h=20,c=%d,r=1,C=1,z=2,q=2;%s\e\\' \
+    $((W - f)) $W $bw "$pic"
 }
 # the position shown: runs on its own, eased towards what the player says (some only report whole seconds)
 track_seek() {   # $1 = position in ms, measured at $pos_at
@@ -862,10 +865,11 @@ while :; do
     tl=$(fmt "$lens"); tw=$((${#t} > ${#tl} ? ${#t} : ${#tl})); printf -v t '%*s' "$tw" "$t"
     barw "$tw"
     fill=$((poss * bw / lens)); ((fill > bw)) && fill=$bw
-    if [[ ! -f $SEEKBAR/$bw-played.png ]]; then python3 "$DIR/make-seekbar.py" "$bw" "$SEEKBAR" 2>/dev/null; fi      # (-played: 1.5)
+    if [[ ! -f $SEEKBAR/$bw-dot.png ]]; then python3 "$DIR/make-seekbar.py" "$bw" "$SEEKBAR" 2>/dev/null; fi      # (-dot: 1.5)
     if [[ -f $SEEKBAR/$bw.png ]]; then
       seek_on=1; seek_b64=$(printf '%s' "$SEEKBAR/$bw.png" | base64 -w0); [[ ${1-} == again ]] || track_seek "$pos_ms"
-      seek_p64=""; [[ -f $SEEKBAR/$bw-played.png ]] && seek_p64=$(printf '%s' "$SEEKBAR/$bw-played.png" | base64 -w0)
+      seek_p64="" seek_d64=""; [[ -f $SEEKBAR/$bw-played.png ]] && seek_p64=$(printf '%s' "$SEEKBAR/$bw-played.png" | base64 -w0)
+      [[ -f $SEEKBAR/$bw-dot.png ]] && seek_d64=$(printf '%s' "$SEEKBAR/$bw-dot.png" | base64 -w0)
     else clear_seek; fi
     bar="$M"
     for ((i = 0; i < bw; i++)); do
