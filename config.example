@@ -11,7 +11,7 @@ height = 490
 theme = default
 
 # The browser for the buttons under "Nothing playing" (and the SoundCloud and YouTube ones):
-# auto is your system's default browser. Or one of: firefox, librewolf, chrome, chromium, brave,
+# auto is your system's default browser. Or one of: firefox, zen, librewolf, chrome, chromium, brave,
 # edge, vivaldi, opera, safari (macOS), arc (macOS)
 browser = auto
 

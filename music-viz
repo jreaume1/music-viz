@@ -29,7 +29,7 @@ valid() {   # $1=key $2=value
     opacity)      [[ $2 =~ ^(0([.][0-9]+)?|1([.]0+)?)$ ]] ;;
     font)         [[ -n $2 ]] ;;
     theme)        [[ $2 =~ ^[A-Za-z0-9_-]+$ ]] ;;
-    browser)      [[ $2 =~ ^(auto|firefox|librewolf|chrome|chromium|brave|edge|vivaldi|opera|safari|arc)$ ]] ;;
+    browser)      [[ $2 =~ ^(auto|firefox|librewolf|zen|chrome|chromium|brave|edge|vivaldi|opera|safari|arc)$ ]] ;;
     bar_colors)   [[ $2 =~ ^$hex(\ +$hex){5}$ ]] ;;
     label_colors) [[ $2 =~ ^$hex\ +$hex$ ]] ;;
     *)            [[ $2 =~ ^$hex$ ]] ;;

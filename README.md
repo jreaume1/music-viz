@@ -204,7 +204,7 @@ cp /usr/share/music-viz/config.example ~/.config/music-viz/config
 |---|---|---|
 | `width`, `height` | `1008`, `490` | Window size in pixels |
 | `theme` | `default` | The colors, see [Themes](#themes) |
-| `browser` | `auto` | The browser that the browser, SoundCloud and YouTube buttons open: `auto` is your default browser, or `firefox`, `librewolf`, `chrome`, `chromium`, `brave`, `edge`, `vivaldi` or `opera` |
+| `browser` | `auto` | The browser that the browser, SoundCloud and YouTube buttons open: `auto` is your default browser, or `firefox`, `zen`, `librewolf`, `chrome`, `chromium`, `brave`, `edge`, `vivaldi` or `opera` |
 | `font`, `font_size` | `FiraCode Nerd Font`, `12` | Text |
 | `opacity` | `0.6` | Background opacity, from 0 to 1 |
 | `background`, `foreground` | `#202020`, `#dddddd` | Background color, plain text |
