@@ -154,14 +154,8 @@ def mirrored(c, values):
     for x, v in enumerate(values): c.column(x, mid - min(1.0, v) * mid, mid + min(1.0, v) * mid)
 
 
-def linear_spectrum(c, a): mirrored(c, [v * 1.5 for v in spread(spectrum_of(a.mono(2048)), c.w)])
 
 def db_spectrum(c, a): mirrored(c, [decibels(v) for v in spread(spectrum_of(a.mono(2048)), c.w)])
-
-def spectral_balance(c, a):                        # up: louder on the left, down: on the right
-    l, r = a.last(1024); mid = c.h // 2; g = a.gain
-    l, r = spread(spectrum_of([v * g for v in l]), c.w), spread(spectrum_of([v * g for v in r]), c.w)
-    for x in range(c.w): c.column(x, mid, mid - max(-mid, min(mid, int((l[x] - r[x]) * 4 * mid))))
 
 def spectrogram(c, a):
     hist = STATE.setdefault("hist", collections.deque(maxlen=c.w)); k = STATE["k"] = STATE.get("k", 0) + 1
@@ -252,12 +246,11 @@ def chladni(c, a):                                 # sand on a plate that swings
             if -0.12 < cp[i] * cq[j] - cq[i] * cp[j] < 0.12: c.dot(x0 + i, y0 + j)
 
 
-MODES = [("cava", None), ("linear spectrum", linear_spectrum), ("spectrum (dB)", db_spectrum), ("spectral balance", spectral_balance),
-         ("spectrogram", spectrogram), ("short waveform", short_waveform), ("long waveform", long_waveform), ("envelope", envelope),
+MODES = [("cava", None), ("spectrum (dB)", db_spectrum), ("spectrogram", spectrogram), ("short waveform", short_waveform), ("long waveform", long_waveform), ("envelope", envelope),
          ("oscilloscope", oscilloscope), ("vectorscope", vectorscope), ("polar oscilloscope", polar),
          ("stereo polar oscilloscope", stereo_polar), ("recurrence plot", recurrence), ("Poincaré plot", poincare),
          ("delay embedding", delay_embedding), ("histogram", histogram), ("Chladni plate", chladni)]
-GROUPS = [("Spectrum", 0, 5), ("Waveform", 5, 8), ("Oscilloscope", 8, 12), ("Plots", 12, 17)]      # the menu: name, modes from, to
+GROUPS = [("Spectrum", 0, 3), ("Waveform", 3, 6), ("Oscilloscope", 6, 10), ("Plots", 10, 15)]      # the menu: name, modes from, to
 
 def colors():
     """The bar colors of cava's config, bottom to top."""

@@ -364,7 +364,7 @@ With the keyboard, click the panel first so it has the focus:
 
 After cava come:
 
-- **Spectrum:** linear, dB, left/right balance, spectrogram
+- **Spectrum:** dB, spectrogram
 - **Waveform:** short, long, envelope
 - **Oscilloscope:** stereo (X/Y), vectorscope, polar, stereo polar
 - **Plots:** recurrence, Poincaré, delay embedding, histogram, Chladni plate
@@ -379,13 +379,9 @@ The menu:
 
 The visualizers, each with a song from Spotify's Today's Top Hits (December 2, 2026):
 
-| **cava** | **Linear spectrum** |
+| **cava** | **Spectrum (dB)** |
 |---|---|
-| ![cava: BbY WOW by KAROL G](screenshots/visualizers/cava.png) | ![Linear spectrum: Flower In A Hurricane by Justice](screenshots/visualizers/linear-spectrum.png) |
-
-| **Spectrum (dB)** | **Spectral balance** |
-|---|---|
-| ![Spectrum (dB): Nicole Kidman by ADÉLA](screenshots/visualizers/spectrum-db.png) | ![Spectral balance: Housewife by Tate McRae](screenshots/visualizers/spectral-balance.png) |
+| ![cava: BbY WOW by KAROL G](screenshots/visualizers/cava.png) | ![Spectrum (dB): Nicole Kidman by ADÉLA](screenshots/visualizers/spectrum-db.png) |
 
 | **Spectrogram** | **Short waveform** |
 |---|---|
