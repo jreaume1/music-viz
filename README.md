@@ -63,7 +63,6 @@ It was developed on one computer:
 - **Switching to open tabs** with the browser script or Plasma Integration. Both have only been checked with simulated tabs. Switching through the browser itself has been run once, with YouTube in Firefox.
 - **Scratching on plain PulseAudio.** It was made on PipeWire, and has had its scripted checks mostly on Spotify.
 - **The package's close icon, and opening apps over the fullscreen panel.** The author uses a separate version of these two. The package's haven't been run.
-- **The Arch package.** It hasn't been built or run on Arch by the author.
 
 The panel was developed and used on this computer, but some parts are newer. `--pin`, `--unpin` and popping out have been checked with a plain kitty window in a separate KWin 6.8 session, and the config file with a stand-in for kitty. If you try any of this, please [open an issue](https://github.com/jreaume1/music-viz/issues) and say how it went.
 
