@@ -456,11 +456,18 @@ class Form:
             if what[0] == "button": self.focus = len(self.items) + what[1]; return self.button(self.buttons[what[1]][1])
             self.focus = what[1]; self.message = ""
             if what[0] == "set": self.values[FIELDS[self.items[what[1]][1]][1]] = what[2]; return None
-            if button == 2 and self.field()[1] in LOOK: self.values[self.field()[1]] = ""; return None   # right click: theme's
             return self.activate()
         if self.menu: self.menu = None
         elif self.edit is not None: self.finish_edit()
         return None
+
+    def right_click(self, x, y):
+        """Backs out, like Esc (and the panel's menus): closes the box, stops typing, leaves. On a color: the theme's."""
+        if not self.menu and self.edit is None and not self.asking:
+            for row, a, b, what in self.hits:
+                if row == y and a <= x < b and what[0] == "field" and FIELDS[self.items[what[1]][1]][1] in LOOK:
+                    self.focus = what[1]; self.values[FIELDS[self.items[what[1]][1]][1]] = ""; return None
+        return self.key("esc")
 
     def scroll(self, d):
         if self.menu: self.menu[1] = max(0, min(len(self.menu[0]) - 1, self.menu[1] + d))
@@ -501,7 +508,8 @@ def run():
                 elif e[4]:
                     b, x, y = e[1], e[2], e[3]
                     if b in (64, 65): form.scroll(-1 if b == 64 else 1)
-                    elif b in (0, 2): code = form.click(x, y, b)
+                    elif b == 0: code = form.click(x, y, b)
+                    elif b == 2: code = form.right_click(x, y)
                 if code is not None: break
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)

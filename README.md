@@ -186,6 +186,7 @@ Click the **gear** at the panel's top right to open the settings screen, in the 
 - **Theme, browser and font** open a box to choose from: the themes with their colors, the browsers on your computer (or **Default browser**, whichever your system uses), and your Nerd Fonts (with Homebrew's `fontconfig`; otherwise you type the name).
 - **Numbers and colors** are boxes to type in. A typing mistake is explained in red, and the setting keeps its old value.
 - **Colors** show the theme's own while you haven't set them. Clear one (Backspace, or a right click) to go back to the theme's.
+- **A right click** backs out, like Esc: it closes an open box, stops typing, or leaves the settings.
 - **Save and restart** saves and restarts the panel, so the changes count right away. **Save** keeps them for the next start, and **Edit the file** opens the settings file in a text editor instead.
 
 Use the mouse, or the arrow keys, Tab, Enter and Esc.
