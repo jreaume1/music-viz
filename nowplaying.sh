@@ -41,7 +41,7 @@ mouse_pid=""
 mouse_on() { [[ -n $mouse_pid ]] && kill -0 "$mouse_pid" 2>/dev/null && return
   python3 "$DIR/panel-mouse.py" "$RUN" "$TX" </dev/tty 2>>"$CACHE/mouse.log" 9>&- & mouse_pid=$!; }
 save() { [[ ${saved[$1]-} == "$2" ]] || { saved[$1]=$2; printf '%s' "$2" > "$RUN/$1"; }; }
-trap 'kill $mouse_pid $sk_pid 2>/dev/null; wait $mouse_pid 2>/dev/null; printf "\e[?1002l\e[?1016l\e[?25h"; clear_img; clear_bar; seek_on=1; clear_seek' EXIT
+trap 'kill $mouse_pid $sk_pid 2>/dev/null; wait $mouse_pid 2>/dev/null; printf "\e[?1003l\e[?1002l\e[?1016l\e[?25h"; clear_img; clear_bar; seek_on=1; clear_seek' EXIT
 shown=""                                        # what image is currently placed
 
 # OSC 8 hyperlink: clickable in kitty. $1=url $2=visible text
@@ -68,7 +68,14 @@ mid() { len_of "$1"; local n=$(($2 - REPLY / 2 - $3)); printf -v REPLY '%*s%s' $
 row() {   # print a text row beside the record, centered (but the icon in row 1)
   local n=$1 s=$2
   if ((n > 1)); then n=$((TR + n - 2)); ((n < CTRL)) || return; mid "$s" $TC $TX; s=$REPLY; fi
-  save "row$n" "$s"; printf '\e[%d;%dH\e[K%s' "$n" "$TX" "$s"; }
+  save "row$n" "$s"; lit "$s"; printf '\e[%d;%dH\e[K%s' "$n" "$TX" "$REPLY"; }
+lit() {   # $1 with the link under the mouse underlined and in the main color, as panel-mouse.py's lit() draws it
+  local h="" open pre rest back=$'\e[39m' end=$'\e]8;;\e\\'
+  REPLY=$1; [[ -s $RUN/hover ]] || return 0; read -r h < "$RUN/hover"; [[ -n $h ]] || return 0
+  open=$'\e]8;;'$h$'\e\\'; [[ $1 == *"$open"*"$end"* ]] || return 0
+  pre=${1%%"$open"*}; rest=${1#*"$open"}
+  [[ $pre == *$'\e[38;2;'* ]] && { back=${pre##*$'\e[38;2;'}; back=$'\e[38;2;'${back%%m*}m; }
+  REPLY=$pre$open$'\e[4m'$M${rest%%"$end"*}$'\e[24m'$back$end${rest#*"$end"}; }
 ctl() {   # $1 = buttons, level with the volume; $2 = time, progress bar and length, above them
   local c=$((BX + G / 2)) n; ((c > VX - 9)) && c=$((VX - 9))      # clear of the volume
   c=$((c - 3 * SB))      # (play stays in the middle)
@@ -224,7 +231,7 @@ place_() { # $1 = image file or "" to clear
   clear_img
   local y; for ((y = ROW; y < ROW + IMG_H; y++)); do printf '\e[%d;1H%*s' "$y" $((BIG ? cols : TX - 1)) ""; done    # stray text under it
   [[ -n $1 && -f $1 ]] && kitten icat --stdin=no --transfer-mode=file --image-id $REC_ID --align left --place ${IMG_W}x${IMG_H}@${IMG_X}x$((ROW - 1)) "$1" 2>/dev/null
-  printf '\e[?1002h\e[?1016h'      # icat may switch mouse reporting off
+  printf '\e[?1003h\e[?1016h'      # icat may switch mouse reporting off (1003: moves too, for lit())
   shown=$1
   local t=${EPOCHREALTIME/[.,]/} f=""
   [[ -f $RUN/let-go ]] && { read -r f < "$RUN/let-go"; rm -f "$RUN/let-go"; }      # the hand's angle (panel-mouse.py)

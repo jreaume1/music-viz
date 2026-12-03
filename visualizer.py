@@ -424,7 +424,7 @@ def paint(items, i, hover, extra=lambda k: ""):
 
 def menu(i, place=layout, draw_with=paint):
     """Lets the user pick a mode, with the mouse or the arrow keys and Enter. Returns it, or i when they click
-    somewhere else or press Escape. place and draw_with: another menu's layout() and paint()."""
+    somewhere else, right click or press Escape. place and draw_with: another menu's layout() and paint()."""
     size, hover = None, i; write("\x1b[?1003h"); draw = True
     while True:
         new = os.get_terminal_size(1)
@@ -437,6 +437,7 @@ def menu(i, place=layout, draw_with=paint):
             if b == "escape": return i
             if b in KEYS.values(): hover, draw = move(items, i if hover is None else hover, b), True; continue
             if isinstance(b, str): continue
+            if pressed and b == 2: return i                                  # right click: back out, like Escape
             at = next((k for cx, cy, text, k in items if k is not None and cy == y and cx <= x < cx + len(text) + 2), None)
             if at != hover: hover, draw = at, True
             if pressed and b == 0: return i if at is None else at
