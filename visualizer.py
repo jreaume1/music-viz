@@ -341,12 +341,13 @@ def regroup(i, key):
 
 def layout(cols, rows):
     """The menu: (column, row, text, mode or None for a heading)."""
-    wide = [max(len(MODES[k][0]) for k in range(a, b)) + 2 for _, a, b in GROUPS]
+    wide = [max([len(name)] + [len(MODES[k][0]) for k in range(a, b)]) + 2 for name, a, b in GROUPS]
     total = sum(wide) + 4 * (len(GROUPS) - 1); items = []
     if total <= cols and rows >= 8:
         x, top = (cols - total) // 2 + 1, max(1, (rows - 8) // 2 + 1)
         for (name, a, b), w in zip(GROUPS, wide):
-            items.append((x + 2 + (w - 2 - len(name)) // 2, top, name, None))      # in the middle of its column
+            items.append((x + 2, top, name, None))                        # over its column, in line with the names
+            items.append((x + 2, top + 1, "\u2500" * (w - 2), None))      # and a rule under it, as wide as the column
             items += [(x, top + 2 + k - a, MODES[k][0], k) for k in range(a, b)]
             x += w + 4
     else:                                              # no room for the groups: one list, in columns
