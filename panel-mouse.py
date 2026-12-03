@@ -98,6 +98,7 @@ hover = [0, ""]      # the text row and link under the mouse
 
 def point(x, y):
     """Lights the link under the mouse in the text rows (the audio apps, the track's title, artist and album)."""
+    geom()                                        # where the text is now: it moves with the record
     url = "" if y <= 1 or y >= CTRL else load(y).get(x, "")      # (row 1: the icons)
     if url.startswith(("musicviz://vol/", "musicviz://seek/", "musicviz://spinback/")): url = ""
     if [y if url else 0, url] == hover: return
