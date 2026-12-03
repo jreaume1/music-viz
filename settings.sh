@@ -1,30 +1,27 @@
 #!/usr/bin/env bash
-# The panel's settings button (the gear at its top right, musicviz://settings/). Opens your config in a text editor,
-# in a tab of the panel's own window, then checks it and offers to restart the panel so the changes count.
-#   settings.sh           from the button: opens that tab (without remote control: your usual text editor instead)
+# The panel's settings button (the gear at its top right, musicviz://settings/). Opens the settings screen
+# (settings.py) in a tab of the panel's own window; saved, the panel can restart so the changes count.
+#   settings.sh           from the button: opens that tab (without remote control: the settings file in your editor)
 #   settings.sh --in-tab  what runs in the tab
 D=$(dirname "$(readlink -f "$0")")
 confdir=${XDG_CONFIG_HOME:-$HOME/.config}/music-viz; conf=$confdir/config
 run=${XDG_RUNTIME_DIR:-/tmp}/music-viz-panel
 
-ready() {   # a config to edit: the example if there's none yet, keeping the theme the panel has now
-  mkdir -p "$confdir"
-  local now=${MUSICVIZ_THEME:-}
-  [[ -z $now ]] && now=$(sed -n 's/^MUSICVIZ_THEME=//p' "${XDG_CACHE_HOME:-$HOME/.cache}/music-viz/colors" 2>/dev/null)
-  [[ $now =~ ^[A-Za-z0-9_-]+$ ]] || now=default
-  if [[ ! -f $conf ]]; then sed "s/^theme = .*/theme = $now/" "$D/config.example" > "$conf"
-  # a theme picked with the paintbrush only counts until the config is edited: written in (the one shown now), it stays
-  elif grep -qE '^[[:space:]]*theme[[:space:]]*=' "$conf"; then sed -i.bak -E "s/^([[:space:]]*theme[[:space:]]*=[[:space:]]*).*/\1$now/" "$conf" && rm -f "$conf.bak"
-  else printf '\n# The theme the panel had when you opened the settings\ntheme = %s\n' "$now" >> "$conf"; fi
-}
-
 if [[ ${1-} != --in-tab ]]; then
-  ready
   if [[ -n ${KITTY_LISTEN_ON-} ]] && kitten @ --to "$KITTY_LISTEN_ON" launch --type=tab --tab-title "music-viz settings" \
        "$D/settings.sh" --in-tab >/dev/null 2>&1; then exit 0; fi
+  python3 -I "$D/settings.py" --ensure
   if [[ $OSTYPE == darwin* ]]; then exec open -t "$conf"; else exec xdg-open "$conf"; fi
 fi
 
+python3 -I "$D/settings.py"; code=$?
+case $code in
+  10) ;;                  # saved: restart (below)
+  12) ;;                  # edit the file by hand (below)
+  *) exit 0 ;;            # saved without a restart, or nothing to save
+esac
+if ((code == 12)); then
+python3 -I "$D/settings.py" --ensure
 editor=${VISUAL:-${EDITOR:-}}
 if [[ -z $editor ]]; then for e in nano micro vim vi; do command -v "$e" >/dev/null && { editor=$e; break; }; done; fi
 before=$(cksum < "$conf")
@@ -43,11 +40,17 @@ while :; do
   [[ -z $problems && $k == [nN] ]] && exit 0
   break
 done
+fi
 
 # restart: close this panel, wait until it and its launcher have ended (they take the relay with them), start it again
 kitty=$(cat "$run/kitty" 2>/dev/null); launcher=$(ps -o ppid= -p "$kitty" 2>/dev/null | tr -d ' ')
 again=${MUSICVIZ_RESTART:-music-viz}
 [[ $kitty =~ ^[0-9]+$ ]] || { echo "Couldn't find the panel: restart it yourself."; read -rn1; exit 1; }
+# started by a systemd service of yours (one with a unit file: not an app launched from the menu): it restarts it
+unit=$(sed -n 's#.*/\([^/]*\.service\)$#\1#p' "/proc/$launcher/cgroup" 2>/dev/null | head -1)
+if [[ -n $unit && -n $(systemctl --user show -p FragmentPath --value "$unit" 2>/dev/null) ]]; then
+  setsid -f systemctl --user restart "$unit" </dev/null >/dev/null 2>&1; exit 0
+fi
 python3 -Ic 'import os, sys
 if os.fork(): sys.exit()
 os.setsid(); os.execvp("bash", ["bash", "-c", sys.argv[1], "_"] + sys.argv[2:])' '

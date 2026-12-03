@@ -200,19 +200,23 @@ The Spotify button goes to the Spotify app first if it's running. If no tab is f
 
 ## Customize
 
-Click the **gear** at the panel's top right: your config opens in a text editor (your `$EDITOR`, else nano) in a tab of the panel's window, with every setting explained. Save and close it, and the panel checks it and offers to restart so the changes count. You can also do it by hand: copy the example config, edit it and restart `music-viz`:
+Click the **gear** at the panel's top right to open the settings screen, in the panel's own window. Every setting is listed with an explanation under it of what it does:
 
-```sh
-mkdir -p ~/.config/music-viz
-cp /usr/share/music-viz/config.example ~/.config/music-viz/config
-```
+- **Theme, browser and font** open a box to choose from: the themes with their colors, the browsers on your computer (or **Default browser**, whichever your system uses), and your Nerd Fonts.
+- **Numbers and colors** are boxes to type in. A typing mistake is explained in red, and the setting keeps its old value.
+- **Colors** show the theme's own while you haven't set them. Clear one (Backspace, or a right click) to go back to the theme's.
+- **Save and restart** saves and restarts the panel, so the changes count right away. **Save** keeps them for the next start, and **Edit the file** opens the settings file in a text editor instead.
+
+Use the mouse, or the arrow keys, Tab, Enter and Esc.
+
+The settings go in `~/.config/music-viz/config`, a text file with every setting explained, which you can also edit by hand. Restart `music-viz` after that. A setting left at its default is written with a `#` in front of it, so it follows the default (and for colors, the theme).
 
 | Setting | Default | What it changes |
 |---|---|---|
 | `width`, `height` | `1008`, `490` | Window size in pixels |
 | `theme` | `default` | The colors, see [Themes](#themes) |
 | `hints` | `on` | `off` hides the lines suggesting the [browser script](#soundcloud-and-youtube) and the [Spotify extension](#spotify) |
-| `browser` | `auto` | The browser that the browser, SoundCloud and YouTube buttons open: `auto` is your default browser, or `firefox`, `zen`, `librewolf`, `chrome`, `chromium`, `brave`, `edge`, `vivaldi` or `opera` |
+| `browser` | `default` | The browser that the browser, SoundCloud and YouTube buttons open: `default` is your system's default browser, or `firefox`, `zen`, `librewolf`, `chrome`, `chromium`, `brave`, `edge`, `vivaldi` or `opera` |
 | `font`, `font_size` | `FiraCode Nerd Font`, `12` | Text |
 | `opacity` | `0.6` | Background opacity, from 0 to 1 |
 | `background`, `foreground` | `#202020`, `#dddddd` | Background color, plain text |
@@ -225,7 +229,7 @@ cp /usr/share/music-viz/config.example ~/.config/music-viz/config
 
 A color set in your config wins over the theme's, so you can change just one.
 
-Invalid values are reported in the terminal and replaced by the default. Package updates leave your config alone.
+Invalid values in a file edited by hand are reported when music-viz starts, and replaced by the default. Package updates leave your config alone.
 
 If the window is too short for the full layout, the record shrinks and the lowest text lines are left out, so the controls stay usable. When it's about as big as the screen (150 columns or more, and 18 rows for the panel), the record goes above the text.
 
