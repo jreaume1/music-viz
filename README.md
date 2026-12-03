@@ -286,6 +286,7 @@ While the panel is pinned, the icon at its top right makes it an ordinary window
 | Paintbrush under the visualizer | Click to [choose a theme](#themes) | | |
 | Corners under the visualizer | Click to show only the visualizer, or both again | | |
 | Chart at the top right | Click to hide the visualizer or show it again | | |
+| Corners at the top right (with the visualizer hidden) | Click to show only the visualizer | | |
 
 Scrolling up goes forward or louder. Links light up when the mouse is over them: the title, artist and album, and the apps under "Nothing playing". A title, artist, album or playlist that doesn't fit slides back and forth. Clicking or scrolling on the visualizer itself does nothing, because a trackpad does both too easily.
 
