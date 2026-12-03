@@ -10,6 +10,8 @@ export HOMEBREW_NO_INSTALL_UPGRADE=1
 [ -d /Applications/kitty.app ] || [ -d "$HOME/Applications/kitty.app" ] || "$brew" install --cask kitty || exit 1
 "$brew" list --cask font-fira-code-nerd-font >/dev/null 2>&1 || "$brew" install --cask font-fira-code-nerd-font || echo "The font isn't installed: the icons may be missing."
 
+"$brew" list --cask font-fontawesome >/dev/null 2>&1 || "$brew" install --cask font-fontawesome || echo "The Font Awesome font isn't installed: some icons may be missing."
+
 app=$mac/build/music-viz.app/Contents bin=$mac/build/music-viz.app/Contents/MacOS/music-viz-helper
 if [ ! -x "$bin" ] || [ "$mac/helper.m" -nt "$bin" ] || [ "$mac/Info.plist" -nt "$bin" ]; then
   echo "Building the helper..."
