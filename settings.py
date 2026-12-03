@@ -462,12 +462,14 @@ class Form:
         return None
 
     def right_click(self, x, y):
-        """Backs out, like Esc (and the panel's menus): closes the box, stops typing, leaves. On a color: the theme's."""
+        """Backs out of what's open, like Esc: closes the box, stops typing, says no to a question. On a color: the
+        theme's. With nothing open it does nothing: leaving is Esc, or Cancel."""
         if not self.menu and self.edit is None and not self.asking:
             for row, a, b, what in self.hits:
                 if row == y and a <= x < b and what[0] == "field" and FIELDS[self.items[what[1]][1]][1] in LOOK:
                     self.focus = what[1]; self.values[FIELDS[self.items[what[1]][1]][1]] = ""; return None
-        return self.key("esc")
+        if self.menu or self.edit is not None or self.asking: return self.key("esc")
+        return None                                   # (nothing open: it doesn't leave the settings)
 
     def scroll(self, d):
         if self.menu: self.menu[1] = max(0, min(len(self.menu[0]) - 1, self.menu[1] + d))
