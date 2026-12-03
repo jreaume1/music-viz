@@ -20,6 +20,7 @@
   .without, .with { display: grid; grid-template-columns: 5.5rem 1fr; gap: .5rem; }
   .without b { color: var(--no); } .with b { color: var(--yes); }
   ol { padding-left: 1.3rem; } li { margin: .7rem 0; }
+  .card ol { margin: .3rem 0; }
   code { background: var(--box); border-radius: .3rem; padding: .05rem .35rem; }
   .cmd { position: relative; margin: .5rem 0; }
   .cmd pre { background: var(--box); border-radius: .5rem; padding: .7rem 4.8rem .7rem .9rem; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; line-height: 1.5; }
@@ -31,15 +32,15 @@
 </head>
 <body class="{{OS}}">
 <main>
-  <h1>Open Spotify links in the Spotify app</h1>
-  <p class="why">You're seeing this because Spotify is playing without the music-viz extension, so links in the panel open Spotify's website instead of the app. Here's what the extension adds, and how to set it up.</p>
-  <p class="lead">The Spotify app doesn't let other programs open its pages. A small music-viz extension for <strong>Spicetify</strong>, a free and widely used tool that adds extensions to the Spotify desktop app, lets the panel do it.</p>
+  <h1>Get more out of Spotify in music-viz</h1>
+  <p class="why">You're seeing this because Spotify is playing without the music-viz extension, so links in the panel open Spotify's website instead of the app. Here's what the extension adds, and how to set it up in a few minutes.</p>
+  <p class="lead">The Spotify app doesn't let other programs open its pages or say which playlist it's playing. The <strong>music-viz extension</strong> lets the panel do both. It's one small extension that runs in <strong>Spicetify</strong>, a free and widely used tool that adds extensions to the Spotify desktop app.</p>
 
   <h2>What it changes</h2>
 
   <div class="card">
     <h3>Links open inside Spotify, and the music keeps going</h3>
-    <div class="without"><b>Without</b><p>Clicking the song, artist, album or playlist in the panel opens Spotify's website in your browser.</p></div>
+    <div class="without"><b>Without</b><p>Clicking the song, artist, album or playlist in the panel opens Spotify's website in your browser, next to the app that's already playing.</p></div>
     <div class="with"><b>With</b><p>Spotify itself goes to that page, just like clicking it inside the app. What's playing doesn't change, and nothing opens in your browser.</p></div>
   </div>
 
@@ -49,39 +50,40 @@
     <div class="with"><b>With</b><p>The playlist, or Liked Songs, appears above "Spotify" in the panel. Click it to open it in the app.</p></div>
   </div>
 
-  <p class="note">The extension only opens pages and reports the playlist's name. It never changes what's playing, and it only talks to music-viz on this computer (<code>127.0.0.1</code>).</p>
+  <h2>Install it</h2>
+  <p>Do this in a terminal. Leave music-viz running while you do: the extension is downloaded from it.</p>
 
-  <h2>Set it up</h2>
-  <p>Do this in a terminal. Leave music-viz running: step 4 downloads the extension from it.</p>
-  <ol>
-    <li><strong>Install Spicetify.</strong>
-      <div class="cmd linux-only"><pre>yay -S spicetify-cli</pre></div>
-      <p class="note linux-only">Or with <code>paru -S spicetify-cli</code>, or any other way from the <a href="https://spicetify.app/docs/getting-started">Spicetify docs</a>.</p>
-      <div class="cmd mac-only"><pre>brew install spicetify-cli</pre></div></li>
-    <li class="linux-only"><strong>Let Spicetify change the Spotify app.</strong> Use the commands for how you installed Spotify.
-      <p>Spotify from the AUR:</p>
-      <div class="cmd"><pre>sudo chmod a+wr /opt/spotify
+  <div class="card">
+    <h3><span class="linux-only">On Linux</span><span class="mac-only">On a Mac</span></h3>
+    <ol>
+      <li><strong>Install Spicetify.</strong>
+        <div class="cmd linux-only"><pre>yay -S spicetify-cli</pre></div>
+        <p class="note linux-only">Or with <code>paru -S spicetify-cli</code>, or any other way from the <a href="https://spicetify.app/docs/getting-started">Spicetify docs</a>.</p>
+        <div class="cmd mac-only"><pre>brew install spicetify-cli</pre></div></li>
+      <li class="linux-only"><strong>Let Spicetify change the Spotify app.</strong> Use the commands for how you installed Spotify.
+        <p>Spotify from the AUR:</p>
+        <div class="cmd"><pre>sudo chmod a+wr /opt/spotify
 sudo chmod a+wr /opt/spotify/Apps -R</pre></div>
-      <p>Spotify from Flatpak:</p>
-      <div class="cmd"><pre>SPOTIFY=/var/lib/flatpak/app/com.spotify.Client/x86_64/stable/active/files/extra/share/spotify
+        <p>Spotify from Flatpak:</p>
+        <div class="cmd"><pre>SPOTIFY=/var/lib/flatpak/app/com.spotify.Client/x86_64/stable/active/files/extra/share/spotify
 spicetify config spotify_path "$SPOTIFY"
 spicetify config prefs_path "$HOME/.var/app/com.spotify.Client/config/spotify/prefs"
 sudo chmod a+wr "$SPOTIFY"
 sudo chmod a+wr -R "$SPOTIFY/Apps"</pre></div></li>
-    <li><strong>Open Spotify, log in once, and close it.</strong> Spicetify needs the settings Spotify makes the first time.</li>
-    <li><strong>Add the music-viz extension.</strong> This restarts Spotify with it.
-      <div class="cmd"><pre>mkdir -p ~/.config/spicetify/Extensions
+      <li><strong>Open Spotify, log in once, and close it.</strong> Spicetify needs the settings Spotify makes the first time.</li>
+      <li><strong>Add the music-viz extension.</strong> The last line restarts Spotify with it.
+        <div class="cmd"><pre>mkdir -p ~/.config/spicetify/Extensions
 curl -fo ~/.config/spicetify/Extensions/musicviz-nav.js http://127.0.0.1:8974/musicviz-nav.js
 spicetify config extensions musicviz-nav.js
-spicetify backup apply</pre></div>
-      <p class="note">Already use Spicetify? Run <code>spicetify apply</code> as the last line instead of <code>spicetify backup apply</code>.</p></li>
-  </ol>
-  <p>Play something in Spotify: the hint in the panel goes away, and its links open in the app.</p>
+spicetify backup apply</pre></div></li>
+      <li>Play something in Spotify. The hint in the panel goes away, and its links open in the app.</li>
+    </ol>
+  </div>
 
-  <h2>Keeping it working</h2>
-  <p><strong>After Spotify updates,</strong> it comes back without the extension. Run <code>spicetify backup apply</code> again.</p>
-  <p><strong>After music-viz updates,</strong> run the <code>curl</code> line from step 4 again, then <code>spicetify apply</code>.</p>
-  <p class="note">To hide the hint without setting this up, click the gear in the panel and set <code>hints = off</code>.</p>
+  <p class="note"><strong>Already use Spicetify?</strong> Skip to "Open Spotify", and when you add the extension, run <code>spicetify apply</code> as the last line instead of <code>spicetify backup apply</code>, so your other changes stay.</p>
+  <p class="note"><strong>After Spotify updates,</strong> it comes back without Spicetify's changes, and the hint shows again. Run <code>spicetify backup apply</code> to bring them back. <strong>After music-viz updates,</strong> run the <code>curl</code> line from "Add the music-viz extension" again, then <code>spicetify apply</code>.</p>
+  <p class="note"><strong>Privacy:</strong> the extension only opens pages in Spotify and tells the panel the name of the playlist you're playing from. It never changes what's playing, doesn't touch your account, and only talks to music-viz on this computer (<code>127.0.0.1</code>). It sends nothing anywhere else.</p>
+  <p class="note">The hint in the panel goes away by itself once the extension is working. To hide it anyway, click the gear in the panel and set <code>hints = off</code>.</p>
 </main>
 <script>
   // a Copy button on each command
