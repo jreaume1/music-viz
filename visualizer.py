@@ -552,9 +552,28 @@ def theme_menu():
     k = menu(i, place, draw_with)
     if k is not None and k != i: ask("theme/" + found[k][0])
 
+REGION = re.compile(rb"\x1b\[(\d*)(?:;(\d*))?r")         # cava's scroll region (ncurses scrolls the bars in it)
+
+def place(a, new, top):
+    """Sizes cava's terminal to the pane, less the bar's row and the top row when the icons are there (top = 1).
+    Then cava stays below them: origin mode counts its rows from the second, and its scroll region is moved down
+    a row (see lower), or ncurses' scrolling would carry the icons down with the bars."""
+    fcntl.ioctl(a, termios.TIOCSWINSZ, struct.pack("HHHH", max(1, new[1] - 1 - top), new[0], 0, 0))
+    write(f"\x1b[{1 + top};{max(2, new[1] - 1)}r\x1b[?6{'h' if top else 'l'}")
+
+def lower(data, top, rows):
+    """cava's output, its scroll region a row lower when it's below the icons (rows: how many it has)."""
+    if not top: return data
+    return REGION.sub(lambda m: b"\x1b[%d;%dr" % (int(m.group(1) or 1) + top, int(m.group(2) or rows) + top), data)
+
+def over(text):
+    """Drawn where it says on the whole pane (not in cava's rows), and back to where cava was."""
+    return "\x1b7\x1b[?6l" + text + "\x1b8"
+
 def cava(i):
     """Runs cava until the mouse asks for something. It draws on a terminal of its own, a row shorter than the
-    pane: what it draws is passed on, which leaves the last row for the bar."""
+    pane: what it draws is passed on, which leaves the last row for the bar (and the first for the top icons, in
+    the visualizer-only view)."""
     a, b = pty.openpty(); p = size = None; left = b""
     try: mode = termios.tcgetattr(1)      # its own terminal doesn't turn \n into \r\n, so ncurses moves down with it:
     except termios.error: mode = None     # this one mustn't either (macOS)
@@ -562,7 +581,7 @@ def cava(i):
         raw = list(mode); raw[1] &= ~termios.ONLCR; termios.tcsetattr(1, termios.TCSADRAIN, raw)
     try:
         try:
-            new = os.get_terminal_size(1); fcntl.ioctl(a, termios.TIOCSWINSZ, struct.pack("HHHH", max(1, new[1] - 1), new[0], 0, 0)); size = new
+            new = os.get_terminal_size(1); top = int(state("view") == "visualizer"); place(a, new, top); size = (new, top)
             p = subprocess.Popen(["cava"] + (["-p", CAVA] if CAVA else []), stdin=b, stdout=b, stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError: return 1
         finally: os.close(b)
@@ -572,9 +591,9 @@ def cava(i):
             if any(k in got for k in INPUTS):
                 step = chosen(0)
                 if step: return step
-            new = os.get_terminal_size(1)
-            if new != size:
-                size = new; fcntl.ioctl(a, termios.TIOCSWINSZ, struct.pack("HHHH", max(1, new[1] - 1), new[0], 0, 0))
+            new = os.get_terminal_size(1); top = int(state("view") == "visualizer")
+            if (new, top) != size:
+                size = (new, top); place(a, new, top)
                 p.send_signal(signal.SIGWINCH); drawn = 0.0
             data = b""
             if a in got:
@@ -593,10 +612,10 @@ def cava(i):
                 cut = CUT.search(data); end = cut.start() if cut else len(data)
             else: end = 0
             data, left = data[:end], data[end:]
-            out = data
+            out = lower(data, top, size[0][1] - 1 - top)
             if not left and (b"J" in data or b"?1049" in data or time.monotonic() - drawn > 1 or icons_moved() or hovered()):      # cleared, once a second, or the view changed
                 if retheme(): return 0                       # again, with the new theme's colors
-                out += ("\x1b7" + bar(i) + "\x1b8").encode(); drawn = time.monotonic()
+                out += over(bar(i)).encode(); drawn = time.monotonic()
             if out: sys.stdout.buffer.write(b"\x1b[?2026h" + out + b"\x1b[?2026l"); sys.stdout.buffer.flush()      # shown all at once
     finally:
         if p and p.poll() is None:
@@ -607,7 +626,7 @@ def cava(i):
                     except OSError: time.sleep(0.02)
             if p.poll() is None: p.kill()
             p.wait()
-        os.close(a); write("\x1b[?1049l\x1b[r\x1b[?1l\x1b>\x1b(B\x1b[0m")      # what cava would have put back
+        os.close(a); write("\x1b[?1049l\x1b[?6l\x1b[r\x1b[?1l\x1b>\x1b(B\x1b[0m")      # what cava would have put back
         if mode: termios.tcsetattr(1, termios.TCSADRAIN, mode)
 
 def show(i, audio):
