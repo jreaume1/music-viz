@@ -116,7 +116,7 @@ rm -rf ~/.cache/music-viz ~/.config/music-viz
 
 These browser scripts let the panel control the volume on YouTube, YouTube Music and SoundCloud pages, show the [playlist](#playlists) you're playing from, and [switch to their tabs](#switching-to-open-tabs). From version 1.5 on, Page volume and playlists also tells how far a YouTube video is, for when Firefox doesn't. On SoundCloud, they also open track, artist and album pages without stopping the music.
 
-While YouTube or SoundCloud plays in a browser without them, the panel shows an **ⓘ Add Violentmonkey + the browser scripts** line under the track. Click it for a page in that browser that explains them and links to both scripts. It goes away once they work; `hints = off` hides it for good.
+While YouTube or SoundCloud plays in a browser without them, the panel shows an **ⓘ Add Violentmonkey + browser scripts** line under the track. Click it for a page in that browser that explains them and links to both scripts. It goes away once they work; `hints = off` hides it for good.
 
 1. Install Violentmonkey for [Firefox](https://addons.mozilla.org/firefox/addon/violentmonkey/) or [another browser](https://violentmonkey.github.io/get-it/).
 2. Start `music-viz` and leave it running. It serves the scripts from your own computer.
