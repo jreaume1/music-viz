@@ -223,7 +223,7 @@ While the panel is pinned, the icon at its top right makes it an ordinary window
 | Previous, play/pause, next | Click to control playback | | |
 | Icon at the top right (while pinned) | Click to [pop the panel out](#pop-it-out) or put it back | | |
 | Cross at the top right (while pinned) | Click to close the panel | | |
-| Arrows and menu button under the visualizer | Click to cycle or open the menu | | |
+| Arrows and the visualizer's name under it | Click the arrows to cycle, the name to open the menu | | |
 | Corners under the visualizer | Click to show only the visualizer, or both again | | |
 | Crossed-out eye under the visualizer | Click to hide the visualizer | | |
 | Chart at the top right | Click to hide the visualizer or show it again | | |
@@ -245,7 +245,7 @@ With nothing playing, the empty record can be scratched too, just for fun. It pl
 
 ## Visualizers
 
-The bar under the visualizer has arrows to cycle and a button for the menu, which lists them all. The two buttons after that show only the visualizer, or hide it. The panel starts with both, and remembers your choice.
+The bar under the visualizer has arrows to cycle, and clicking the name between them opens the menu, which lists them all. Right click or Escape closes it. The two buttons after the arrows show only the visualizer, or hide it. The panel starts with both, and remembers your choice.
 
 With the keyboard, click the panel first so it has the focus:
 

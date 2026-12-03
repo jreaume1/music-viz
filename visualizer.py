@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""The visualizer under the panel. The bar below it has arrows to cycle through them and a button for the menu,
-which Enter opens too. Clicking it (left button back, right button on) and scrolling over it (neither on macOS), and Left and Right cycle too;
+"""The visualizer under the panel. The bar below it has arrows to cycle through them, and the name between them
+opens the menu, which Enter opens too. Clicking the visualizer (left button back, right button on) and scrolling
+over it (neither on macOS), and Left and Right cycle too;
 Up and Down go from group to group. Space plays or pauses.
 The first is cava. The others are live takes on the visualizers of LSaO (Linear Spectrum and Oscilloscope
 Visualizer) by Aaron F. Bianchi, https://github.com/aaronfbianchi/LSaO-visualizer, drawn with braille dots.
@@ -281,9 +282,10 @@ def events(wait):
     return out
 
 def bar_at(cols):
-    """Columns of the bar's left arrow, right arrow and menu button, and of the ones for only this and to hide it."""
-    a = max(1, (cols - NAME - 10) // 2 + 1)
-    return a, a + NAME + 5, a + NAME + 9, a + NAME + 13, a + NAME + 17
+    """Columns of the bar's left arrow, right arrow and the name between them (its first; clicking it opens the
+    menu), and of the buttons for only this and to hide it."""
+    a = max(1, (cols - NAME - 6) // 2 + 1)
+    return a, a + NAME + 5, a + 3, a + NAME + 9, a + NAME + 13
 
 def state(name):
     """The first line of a file nowplaying.sh or musicviz-url.sh keeps."""
@@ -306,7 +308,7 @@ def bar(i):
     only = chr(0xf066 if state("view") == "visualizer" else 0xf065)
     more = f"\x1b[{rows};{o}H{DIM}{only}\x1b[{rows};{h}H\uf070" if os.environ.get("KITTY_LISTEN_ON") and h < cols else ""
     return (f"\x1b[{rows};1H\x1b[0m\x1b[K{DIM}\x1b[{rows};{a}H\uf053  {MAIN}{MODES[i][0]:^{NAME}}"
-            f"\x1b[{rows};{b}H{DIM}\uf054\x1b[{rows};{m}H\uf0c9{more}\x1b[0m")
+            f"\x1b[{rows};{b}H{DIM}\uf054{more}\x1b[0m")
 
 def chosen(wait):
     """What the mouse or a key asks for within wait seconds: 1 or -1 to cycle, "up" or "down" (next group, the one
@@ -327,7 +329,7 @@ def chosen(wait):
         if b != 0: continue
         if abs(x - left) <= 1: return -1
         if abs(x - right) <= 1: return 1
-        if abs(x - m) <= 1: return "menu"
+        if m <= x < m + NAME: return "menu"           # the name: the menu
         if os.environ.get("KITTY_LISTEN_ON") and hide < cols and abs(x - only) <= 1: view("visualizer")
         elif os.environ.get("KITTY_LISTEN_ON") and hide < cols and abs(x - hide) <= 1: view("player")
     return 0
