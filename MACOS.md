@@ -66,7 +66,6 @@ If the first one never shows up, or the visualizer stays flat: open **System Set
 ## Not on macOS
 
 - Scrolling over the visualizer to change it, which a trackpad does too easily. Use the menu, the arrows or the keys, or click the visualizer.
-- Moving and resizing the panel while it's popped out. Opening apps over the fullscreen panel (that's for KDE Plasma).
 - A volume slider for apps that don't have one macOS can set, and for browsers without the scripts.
 - Local files' own tags and folders.
 - Muting a player that goes on playing while you scratch.

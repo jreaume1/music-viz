@@ -4,8 +4,9 @@ A pinned panel is a kitty panel (kitten panel) on the desktop, below other windo
   pin.py pin <place> <width> <height>   remember the place (a corner or center), and restart a running panel there
   pin.py unpin                          forget it, and restart a running panel as a normal window
   pin.py panel <width> <height>         for music-viz: the kitten panel options to start with (none: not pinned)
-  pin.py toggle                         pops a pinned panel out (above everything, in the middle), or puts it back
-  pin.py under | over                   lets other windows over the popped-out panel, or ends that
+  pin.py toggle                         pops a pinned panel out, or puts it back: popped out, it's an ordinary window
+                                        in the middle, to move, resize or make fullscreen (popout.py)
+  pin.py under | over                   (nothing: other windows can always go over the popped-out panel)
   pin.py home                           puts it back if it's popped out
   pin.py refocus                        gives the focus back to the app that had it before the panel started
 The place is kept in ~/.config/music-viz/pin. Positions are on the main screen (the one with the menu bar),
@@ -17,7 +18,6 @@ PIN = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.c
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
 STATE = os.path.join(RUNTIME, "music-viz-pinned")            # the running panel's settings, from `panel`
 POPPED = os.path.join(RUNTIME, "music-viz-panel", "popped")   # for the panel's icon (as on Plasma)
-UNDER = os.path.join(RUNTIME, "music-viz-panel", "under")
 
 def die(msg): sys.exit("music-viz: " + msg)
 
@@ -27,10 +27,11 @@ def place():
     return p if p in PLACES else None
 
 def screen():
-    """Name, usable width and height (in points), and the app in front, from AppKit."""
+    """Name, usable area (x, y from the top left, width and height, in points), and the app in front, from AppKit."""
     js = """ObjC.import("AppKit"); const s = $.NSScreen.screens.objectAtIndex(0), v = s.visibleFrame,
       f = $.NSWorkspace.sharedWorkspace.frontmostApplication;
-    JSON.stringify({name: s.localizedName.js, w: v.size.width, h: v.size.height, front: f.isNil() ? 0 : f.processIdentifier})"""
+    JSON.stringify({name: s.localizedName.js, x: v.origin.x, y: s.frame.size.height - v.origin.y - v.size.height,
+                    w: v.size.width, h: v.size.height, front: f.isNil() ? 0 : f.processIdentifier})"""
     try: return json.loads(subprocess.run(["osascript", "-l", "JavaScript", "-e", js], capture_output=True, text=True, timeout=10).stdout)
     except (OSError, ValueError, subprocess.TimeoutExpired): die("couldn't read the screen layout")
 
@@ -50,42 +51,42 @@ def panel(w, h):
         return
     s = screen(); sw, sh = int(s["w"]), int(s["h"])
     keys = settings(where, w, h, sw, sh)
-    with open(STATE, "w", encoding="utf-8") as f: json.dump({"keys": keys, "w": min(w, sw), "h": min(h, sh), "front": s["front"]}, f)
+    with open(STATE, "w", encoding="utf-8") as f: json.dump({"keys": keys, "w": min(w, sw), "h": min(h, sh), "front": s["front"], "name": s["name"]}, f)
     for k, v in {**keys, "layer": "bottom", "focus-policy": "on-demand", "output-name": s["name"]}.items(): print(f"--{k}={v}")
 
 def state():
     try: return json.load(open(STATE, encoding="utf-8"))
     except (OSError, ValueError): return None
 
-def change(**keys):
-    """Changes the running panel."""
+def popout(*args):
+    """Runs popout.py in the running panel's kitty."""
     to = os.environ.get("KITTY_LISTEN_ON")
     if not to: return False
-    args = [f"{k}={v}" for k, v in keys.items()]
-    try: return subprocess.run(["kitten", "@", "--to", to, "resize-os-window", "--action=os-panel", "--incremental", *args],
+    try: return subprocess.run(["kitten", "@", "--to", to, "kitten", os.path.join(HERE, "popout.py"), *map(str, args)],
                                capture_output=True, timeout=10).returncode == 0
     except (OSError, subprocess.TimeoutExpired): return False
+
+TITLEBAR = 28      # points, above the inside of a popped-out window
 
 def mark(popped):
     try:
         if popped: os.makedirs(os.path.dirname(POPPED), 0o700, exist_ok=True); open(POPPED, "w").close()
         else: os.unlink(POPPED)
     except OSError: pass
-    try: os.unlink(UNDER)
-    except OSError: pass
 
 def home(s):
-    if os.path.exists(POPPED) and change(**s["keys"], layer="bottom"): mark(False)
+    if not os.path.exists(POPPED): return
+    keys = {**s["keys"], "layer": "bottom", "focus-policy": "on-demand"}
+    if s.get("name"): keys["output-name"] = s["name"]
+    popout("home", *(f"{k}={v}" for k, v in keys.items()))
+    mark(False)              # (also when the panel is gone)
 
 def toggle(s):
     if os.path.exists(POPPED): return home(s)
-    if change(edge="center-sized", columns=f"{s['w']}px", lines=f"{s['h']}px", layer="top"): mark(True)
+    sc, w, h = screen(), s["w"], s["h"]
+    x = sc["x"] + (sc["w"] - w) // 2; y = sc["y"] + TITLEBAR + max(0, (sc["h"] - h - TITLEBAR) // 2)
+    if popout("out", int(x), int(y), w, h): mark(True)
 
-def layer(under):
-    if not os.path.exists(POPPED) or under == os.path.exists(UNDER): return
-    if change(layer="bottom" if under else "top"):
-        if under: open(UNDER, "w").close()
-        else: os.unlink(UNDER)
 
 def refocus(s):
     """kitty's panel takes the focus when it starts; on Plasma, a pinned panel only takes it when it's clicked."""
@@ -127,7 +128,6 @@ def main(args):
     if not s or not place(): return                   # not running pinned: nothing to pop out
     if cmd == "toggle": toggle(s)
     elif cmd == "home": home(s)
-    elif cmd in ("under", "over"): layer(cmd == "under")
     elif cmd == "refocus": refocus(s)
 
 main(sys.argv[1:])
