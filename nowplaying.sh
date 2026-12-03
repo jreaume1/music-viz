@@ -609,7 +609,7 @@ while :; do
   fi
   [[ $t_url == file://* ]] && t_url=""
   # title/artist/album: long text ping-pongs side to side (see scroll())
-  widest "$title" "$artist" "$album" "$pl_name" "$sname"; n=$TX; beside "$REPLY"
+  widest "$title" "$artist" "$album" "$pl_name" "$sname" "${hint_txt-}"; n=$TX; beside "$REPLY"      # (the hint: as last time)
   ((n == TX)) || place "$img"
   draw_info() {   # 2 title, 3 artist, 4 album, then the playlist (if any) and the source; $CTRL volume + controls
     local none="${D}"$'\u2014'"${R}" n=5
@@ -655,13 +655,15 @@ while :; do
     vol_line="${OFF}"$'\uf028'" \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u25cf 100%${R}"
   fi
   # a hint while YouTube or SoundCloud plays in a browser without the scripts (browser-scripts.html; hints = off: never)
-  hint=""
+  hint=""; hint_txt=""
   if [[ ${MUSICVIZ_HINTS:-on} != off && $site =~ (^|\.)(youtube\.com|soundcloud\.com)$ ]]; then
     case ${p%%.*} in firefox|chrom*|brave*|librewolf|zen|google-chrome*|microsoft-edge*|vivaldi|opera|safari)
       if [[ $vsrc != page ]] || [[ $site == *soundcloud.com && $(curl -fs --max-time 0.3 "http://127.0.0.1:8974/alive?ch=sc") != 1 ]]; then
-        # like the rows above it, and no wider than they are (wider, it would stick out to the left): the longest that fits
-        for more in "Add the browser scripts for more" "Add the browser scripts" "Browser scripts"; do ((${#more} + 5 <= TW)) && break; done
-        hint="$(link "musicviz://help/$p" "${D}"$'\uf05a'"  $more ${C}›")${R}"
+        # what to install: Safari takes Userscripts, the others Violentmonkey. Counted in the width of the text (above,
+        # from the next time round) so it lines up with the rest, like a long title
+        ext=Violentmonkey; [[ $p == safari* ]] && ext=Userscripts
+        hint_txt="Add $ext + the browser scripts ›"      # (widest adds the icon)
+        hint="$(link "musicviz://help/$p" "${D}"$'\uf05a'"  Add ${C}$ext${D} + the browser scripts ${C}›")${R}"
       fi ;;
     esac
   fi
