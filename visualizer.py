@@ -330,9 +330,9 @@ def events(wait):
 
 def bar_at(cols):
     """Columns of the bar's left arrow, right arrow and the name between them (its first; clicking it opens the
-    menu), of the themes button, and of the ones for only this and to hide it."""
+    menu), of the themes button, and of the one for only this (the panel's top icon hides it)."""
     a = max(1, (cols - NAME - 6) // 2 + 1)
-    return a, a + NAME + 5, a + 3, a + NAME + 9, a + NAME + 13, a + NAME + 17
+    return a, a + NAME + 5, a + 3, a + NAME + 9, a + NAME + 13
 
 def state(name):
     """The first line of a file nowplaying.sh or musicviz-url.sh keeps."""
@@ -351,10 +351,10 @@ def ask(what):
 
 def bar(i):
     """The bar in the last row, for mode i."""
-    cols, rows = os.get_terminal_size(1); a, b, m, t, o, h = bar_at(cols)
+    cols, rows = os.get_terminal_size(1); a, b, m, t, o = bar_at(cols)
     only = chr(0xf066 if state("view") == "visualizer" else 0xf065)
     more = f"\x1b[{rows};{t}H{DIM}\uf1fc" if os.environ.get("MUSICVIZ_LAUNCHER") and t < cols else ""
-    more += f"\x1b[{rows};{o}H{DIM}{only}\x1b[{rows};{h}H\uf070" if os.environ.get("KITTY_LISTEN_ON") and h < cols else ""
+    more += f"\x1b[{rows};{o}H{DIM}{only}" if os.environ.get("KITTY_LISTEN_ON") and o < cols else ""
     return (f"\x1b[{rows};1H\x1b[0m\x1b[K{DIM}\x1b[{rows};{a}H\uf053  {MAIN}{MODES[i][0]:^{NAME}}"
             f"\x1b[{rows};{b}H{DIM}\uf054{more}\x1b[0m")
 
@@ -370,14 +370,13 @@ def chosen(wait):
         if b in (65, "right"): return 1      # 65, 64: scrolled down, up
         if b in (64, "left"): return -1
         if b not in (0, 2): continue
-        cols, rows = os.get_terminal_size(1); left, right, m, t, only, hide = bar_at(cols)
+        cols, rows = os.get_terminal_size(1); left, right, m, t, only = bar_at(cols)
         if y < rows or b != 0: continue      # (clicking the visualizer itself does nothing)
         if abs(x - left) <= 1: return -1
         if abs(x - right) <= 1: return 1
         if m <= x < m + NAME: return "menu"           # the name: the menu
         if os.environ.get("MUSICVIZ_LAUNCHER") and t < cols and abs(x - t) <= 1: return "themes"
-        if os.environ.get("KITTY_LISTEN_ON") and hide < cols and abs(x - only) <= 1: view("visualizer")
-        elif os.environ.get("KITTY_LISTEN_ON") and hide < cols and abs(x - hide) <= 1: view("player")
+        if os.environ.get("KITTY_LISTEN_ON") and only < cols and abs(x - only) <= 1: view("visualizer")
     return 0
 
 def regroup(i, key):
