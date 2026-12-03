@@ -11,10 +11,13 @@ KEEP = RATE * 4                    # bytes of sound kept: one second of 16 bit s
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "music-viz")
 CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
 CAVA = os.environ.get("MUSICVIZ_CAVA", "")                 # cava's config; "" = its own
-MOUSE = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
+MOUSE = re.compile(rb"\x1b\[<(\d+);(-?\d+);(-?\d+)([Mm])")      # in pixels (outside the window: below 0)
 # the end of some output when it's cut off inside an escape sequence or a character
 CUT = re.compile(rb"(?:\x1b(?:\[[0-?]*[ -/]*|[()*+]|\][^\x07\x1b]*\x1b?)?|[\xc2-\xdf]|[\xe0-\xef][\x80-\xbf]?|[\xf0-\xf4][\x80-\xbf]{0,2})$")
 DIM, MAIN = (f"\x1b[38;2;{os.environ.get(k) or v}m" for k, v in (("MUSICVIZ_DIM", "120;120;140"), ("MUSICVIZ_MAIN", "255;94;241")))
+UL = "\x1b[4m\x1b[58:2::" + (os.environ.get("MUSICVIZ_ACCENT") or "94;241;255").replace(";", ":") + "m"      # underlined in the accent color
+NOUL = "\x1b[24m\x1b[59m"
+NARROW = "\uf053\uf054\uf04c\uf00d"      # icons no wider than a cell (in FiraCode Nerd Font): kitty draws them in one, not two
 COLORS = os.path.join(CACHE, "colors")                    # music-viz writes it again when a theme is picked
 HERE = os.path.dirname(os.path.realpath(__file__))
 THEMES = [os.path.join(CONFIG, "music-viz", "themes"), os.path.join(HERE, "themes")]     # yours first
@@ -277,12 +280,13 @@ def setting(path):
 seen = [None]
 def retheme():
     """Takes on the colors of a theme picked while the panel runs. True if they changed since the last time."""
-    global DIM, MAIN
+    global DIM, MAIN, UL
     try: at = os.stat(COLORS).st_mtime_ns
     except OSError: return False
     if at == seen[0]: return False
     first, seen[0] = seen[0] is None, at; new = setting(COLORS)
     DIM, MAIN = (f"\x1b[38;2;{new.get(k) or v}m" for k, v in (("MUSICVIZ_DIM", "120;120;140"), ("MUSICVIZ_MAIN", "255;94;241")))
+    UL = "\x1b[4m\x1b[58:2::" + (new.get("MUSICVIZ_ACCENT") or "94;241;255").replace(";", ":") + "m"
     GRAD[:] = colors()
     return not first
 
@@ -316,7 +320,7 @@ SWATCH = 11                        # its width
 def write(text): sys.stdout.buffer.write(text.encode()); sys.stdout.buffer.flush()
 
 def ready():
-    tty.setcbreak(0); write("\x1b[?1000h\x1b[?1006h\x1b[?25l\x1b[0m\x1b[2J")
+    tty.setcbreak(0); write("\x1b[?1003h\x1b[?1016h\x1b[?25l\x1b[0m\x1b[2J")
 
 def listen():
     """Opens the socket for the keys pressed in the panel above."""
@@ -337,12 +341,43 @@ def events(wait):
         else:
             try: data = i.recv(256)
             except OSError: continue
-        out += [(int(b), int(x), int(y), k == b"M") for b, x, y, k in MOUSE.findall(data)]
+        if MOUSE.search(data): w, h = cellsize()
+        out += [(int(b), int(px) // w + 1, int(py) // h + 1, k == b"M") for b, px, py, k in MOUSE.findall(data)]
         out += [(KEYS[k], 0, 0, True) for k in KEY.findall(data)]
         if data in (b"\r", b"\n"): out.append(("enter", 0, 0, True))
         if data == b" ": pause()
         if data == b"\x1b": out.append(("escape", 0, 0, True))
     return out
+
+def cellsize():
+    """Pixels across and down a cell: the mouse is reported in pixels."""
+    rows, cols, w, h = struct.unpack("HHHH", fcntl.ioctl(1, termios.TIOCGWINSZ, b"\0" * 8))
+    return (w // cols or 10, h // rows or 20) if cols and rows else (10, 20)
+
+HOVER = [None, None]                                   # what the mouse is on, and what the bar was drawn with
+SHAPE = [""]
+def pointer(on):
+    """The hand over what can be clicked, else kitty's own pointer."""
+    shape = "pointer" if on else ""
+    if shape != SHAPE[0]: SHAPE[0] = shape; write(f"\x1b]22;{shape}\x1b\\")
+
+def spot(x, y):
+    """What can be clicked at column x, row y: a top icon's link, or "left", "right", "name" or "themes" in the bar."""
+    cols, rows = os.get_terminal_size(1); left, right, m, t, only = bar_at(cols)
+    if y == 1: return ICONS.get(x)
+    if y != rows: return None
+    if abs(x - left) <= 1: return "left"
+    if abs(x - right) <= 1: return "right"
+    if m <= x < m + NAME: return "name"
+    if os.environ.get("MUSICVIZ_LAUNCHER") and t < cols and abs(x - t) <= 1: return "themes"
+
+def hovered():
+    """True when the mouse went onto something else since the bar was drawn."""
+    return HOVER[0] != HOVER[1]
+
+def under(what, text):
+    """text underlined when the mouse is on what."""
+    return f"{UL}{text}{NOUL}" if what is not None and HOVER[0] == what else text
 
 def bar_at(cols):
     """Columns of the bar's left arrow, right arrow and the name between them (its first; clicking it opens the
@@ -374,7 +409,7 @@ def icons():
         elif m.group(2): color = m.group(2) if m.group(2) not in ("\x1b[0m", "\x1b[39m") else DIM
         else:
             if m.group(3) not in " \n" and url.startswith("musicviz://"):      # with the space after it: kitty draws
-                ICONS[x] = ICONS[x + 1] = url[11:]; out.append(f"\x1b[1;{x}H{color}{m.group(3)} ")      # it as wide as there
+                ICONS[x] = ICONS[x + 1] = url[11:]; out.append(f"\x1b[1;{x}H{color}" + (under(url[11:], m.group(3)) + " " if m.group(3) in NARROW else under(url[11:], m.group(3) + " ")))      # as wide as there
             x += 1
     return "".join(out) + "\x1b[0m"
 
@@ -398,15 +433,19 @@ def ask(what):
 
 def bar(i):
     """The bar in the last row, for mode i."""
-    cols, rows = os.get_terminal_size(1); a, b, m, t, o = bar_at(cols)
-    more = f"\x1b[{rows};{t}H{MAIN}\uf1fc" if os.environ.get("MUSICVIZ_LAUNCHER") and t < cols else ""
-    return (f"\x1b[{rows};1H\x1b[0m\x1b[K{DIM}\x1b[{rows};{a}H\uf053  {MAIN}{MODES[i][0]:^{NAME}}"
-            f"\x1b[{rows};{b}H{DIM}\uf054{more}\x1b[0m") + icons()
+    cols, rows = os.get_terminal_size(1); a, b, m, t, o = bar_at(cols); HOVER[1] = HOVER[0]
+    more = f"\x1b[{rows};{t}H{MAIN}" + under("themes", "\uf1fc ") if os.environ.get("MUSICVIZ_LAUNCHER") and t < cols else ""
+    name = MODES[i][0]; pad = (NAME - len(name)) // 2      # (each icon with the space after it: kitty draws it that wide)
+    return (f"\x1b[{rows};1H\x1b[0m\x1b[K{DIM}\x1b[{rows};{a}H" + under("left", "\uf053") + f"  {MAIN}"
+            f"\x1b[{rows};{m + pad}H" + under("name", name) +
+            f"\x1b[{rows};{b}H{DIM}" + under("right", "\uf054") + f" {more}\x1b[0m") + icons()
 
 def chosen(wait):
     """What the mouse or a key asks for within wait seconds: 1 or -1 to cycle, "up" or "down" (next group, the one
     before), "menu", "themes", or 0."""
     for b, x, y, pressed in events(wait):
+        if isinstance(b, int) and b & (32 | 256):      # moved (a button held or not), or left the pane
+            HOVER[0] = None if b & 256 else spot(x, y); pointer(HOVER[0] is not None); continue
         if not pressed: continue
         if b == "enter":
             if state("view") == "player": view("player")      # hidden: it comes back
@@ -484,6 +523,7 @@ def menu(i, place=layout, draw_with=paint):
             if isinstance(b, str): continue
             if pressed and b == 2: return i
             at = next((k for cx, cy, text, k in items if k is not None and cy == y and cx <= x < cx + len(text) + 2), None)
+            pointer(at is not None and not b & 256)
             if at is None:
                 if hover is not None: hover, draw = None, True
                 continue
@@ -554,7 +594,7 @@ def cava(i):
             else: end = 0
             data, left = data[:end], data[end:]
             out = data
-            if not left and (b"J" in data or b"?1049" in data or time.monotonic() - drawn > 1 or icons_moved()):      # cleared, once a second, or the view changed
+            if not left and (b"J" in data or b"?1049" in data or time.monotonic() - drawn > 1 or icons_moved() or hovered()):      # cleared, once a second, or the view changed
                 if retheme(): return 0                       # again, with the new theme's colors
                 out += ("\x1b7" + bar(i) + "\x1b8").encode(); drawn = time.monotonic()
             if out: sys.stdout.buffer.write(b"\x1b[?2026h" + out + b"\x1b[?2026l"); sys.stdout.buffer.flush()      # shown all at once
@@ -602,8 +642,11 @@ def main():
             ready()
             if MODES[i][1]: audio.start(); step = show(i, audio)
             else: audio.stop(); step = cava(i)
-            if step == "themes": theme_menu(); continue
-            if step == "menu": i = menu(i)
+            if step in ("themes", "menu"):      # (after it, the mouse is somewhere else: not on what opened it)
+                if step == "themes": theme_menu()
+                else: i = menu(i)
+                HOVER[0] = None; pointer(False)
+                if step == "themes": continue
             elif step in ("up", "down"): i = regroup(i, step)
             else: i = 0 if step is None else (i + step) % len(MODES)
             if step != 0:
@@ -611,7 +654,7 @@ def main():
     except KeyboardInterrupt: pass
     finally:
         audio.stop()
-        try: write("\x1b[?1000l\x1b[?1006l\x1b[0m\x1b[?25h"); termios.tcsetattr(0, termios.TCSANOW, old)
+        try: write("\x1b]22;\x1b\\\x1b[?1003l\x1b[?1016l\x1b[0m\x1b[?25h"); termios.tcsetattr(0, termios.TCSANOW, old)
         except (OSError, termios.error): pass      # terminal already closed
 
 main()
