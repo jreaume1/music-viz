@@ -16,6 +16,7 @@ if [[ -z ${MUSICVIZ_DETACHED-} && ( -z ${1-} || ${1-} == --theme* ) ]] && { [[ -
   echo "music-viz-dev: started (its messages go to $log)"; exit 0
 fi
 
+export MUSICVIZ_RESTART; MUSICVIZ_RESTART=$(readlink -f "$0")      # the settings restart this, not the copy below (gone by then)
 tmp=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/music-viz-dev.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 sed "s|/usr/share/music-viz|$src|g" "$src/session.conf" > "$tmp/session.conf"

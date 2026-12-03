@@ -15,6 +15,9 @@ theme = default
 # edge, vivaldi, opera, safari (macOS), arc (macOS)
 browser = auto
 
+# A hint under the track while YouTube or SoundCloud plays without the browser scripts: on or off
+hints = on
+
 # Font
 font = FiraCode Nerd Font
 font_size = 12

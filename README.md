@@ -116,6 +116,8 @@ rm -rf ~/.cache/music-viz ~/.config/music-viz
 
 These browser scripts let the panel control the volume on YouTube, YouTube Music and SoundCloud pages, show the [playlist](#playlists) you're playing from, and [switch to their tabs](#switching-to-open-tabs). From version 1.5 on, Page volume and playlists also tells how far a YouTube video is, for when Firefox doesn't. On SoundCloud, they also open track, artist and album pages without stopping the music.
 
+While YouTube or SoundCloud plays in a browser without them, the panel shows an **ⓘ Add the browser scripts** line under the track. Click it for a page in that browser that explains them and links to both scripts. It goes away once they work; `hints = off` hides it for good.
+
 1. Install Violentmonkey for [Firefox](https://addons.mozilla.org/firefox/addon/violentmonkey/) or [another browser](https://violentmonkey.github.io/get-it/).
 2. Start `music-viz` and leave it running. It serves the scripts from your own computer.
 3. Open each link and click **Install**:
@@ -193,7 +195,7 @@ The Spotify button goes to the Spotify app first if it's running. If no tab is f
 
 ## Customize
 
-Copy the example config, edit it and restart `music-viz`:
+Click the **gear** at the panel's top right: your config opens in a text editor (your `$EDITOR`, else nano) in a tab of the panel's window, with every setting explained. Save and close it, and the panel checks it and offers to restart so the changes count. You can also do it by hand: copy the example config, edit it and restart `music-viz`:
 
 ```sh
 mkdir -p ~/.config/music-viz
@@ -204,6 +206,7 @@ cp /usr/share/music-viz/config.example ~/.config/music-viz/config
 |---|---|---|
 | `width`, `height` | `1008`, `490` | Window size in pixels |
 | `theme` | `default` | The colors, see [Themes](#themes) |
+| `hints` | `on` | `off` hides the line suggesting the [browser scripts](#soundcloud-and-youtube) |
 | `browser` | `auto` | The browser that the browser, SoundCloud and YouTube buttons open: `auto` is your default browser, or `firefox`, `zen`, `librewolf`, `chrome`, `chromium`, `brave`, `edge`, `vivaldi` or `opera` |
 | `font`, `font_size` | `FiraCode Nerd Font`, `12` | Text |
 | `opacity` | `0.6` | Background opacity, from 0 to 1 |
@@ -301,8 +304,9 @@ A window rule of your own for the panel (window class `pinned-music`, made in Sy
 | Record | Drag to scratch | 1/8 turn | 5/8 turn, and dragging turns it 5 times as far |
 | Progress bar | Seek | 2 seconds | 10 seconds |
 | Volume bar | Change the volume. Grey and full when the panel can't change it, such as a browser without the [page volume script](#soundcloud-and-youtube) | 1% | 5% |
-| Title, artist, album, playlist, source | Click to open the page or jump to the playing app (it lights up under the mouse) | | |
+| Title, artist, album, playlist, source, ⓘ hint | Click to open the page or jump to the playing app (it lights up under the mouse) | | |
 | Previous, play/pause, next | Click to control playback | | |
+| Gear at the top right, next to the cross | Click to [edit the settings](#customize) | | |
 | Icon at the top right (Plasma) | Click to [pop the panel out](#pop-it-out) or put it back | | |
 | Cross at the top right (while pinned) | Click to close the panel | | |
 | Arrows and the visualizer's name under it | Click the arrows to cycle, the name to open the menu | | |

@@ -19,7 +19,8 @@
   /src?id=&from=&fname=  that page says which playlist it plays from: path of the set (SoundCloud) or list id
                 (YouTube), and its name if known. Needs an X-Music-Viz header, like /setvol
   /from?host=   -> those two, one per line, for the page /vol would take. Needs the header too
-  /soundcloud-nav.user.js, /page-volume.user.js  -> the userscripts (Violentmonkey installs them)"""
+  /soundcloud-nav.user.js, /page-volume.user.js  -> the userscripts (Violentmonkey installs them)
+  /help         -> a page about them: what they add and how to install them (the panel's hint opens it)"""
 import os, re, threading, time, unicodedata, http.server, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 OK = {"": re.compile(r'^/((track|album|artist|playlist)/[A-Za-z0-9]{10,40}|collection/tracks)$'),
@@ -160,6 +161,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if u.path == "/at": return self.reply(getat(host) if self.headers.get("X-Music-Viz") else "")
         if u.path == "/setvol":
             return self.reply(setvol(host, q.get("pct", [""])[0]) if self.headers.get("X-Music-Viz") else "")
+        if u.path == "/help":
+            return self.reply(open(os.path.join(HERE, "browser-scripts.html"), encoding="utf-8").read(), "text/html; charset=utf-8")
         if u.path in ("/soundcloud-nav.user.js", "/page-volume.user.js"):
             return self.reply(open(os.path.join(HERE, u.path[1:])).read(),
                               "text/javascript")
