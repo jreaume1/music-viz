@@ -216,6 +216,7 @@ def delay_embedding(c, a):                         # the sound against itself a 
     c.path((c.w / 2 + v * k, c.h / 2 - u * k) for v, u in zip(s, s[40:]))
 
 def histogram(c, a):                               # how often each loudness comes up
+    if a.silent: return                              # (else all of it is 0: one full bar in the middle)
     n = max(1, c.w // 4); count = [0] * n
     for v in a.mono(4096): count[max(0, min(n - 1, int((v + 1) / 2 * n)))] += 1
     top = max(count)
