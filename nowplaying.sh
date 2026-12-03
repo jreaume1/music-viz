@@ -207,7 +207,7 @@ volrow() { [[ -e $RUN/drag-vol ]] && return; save vol "$1"
   local pic; pic=$(clear_bar)
   [[ -n $2 ]] && pic=$'\e['$VOL';'$((VX + 2))$'H\e_Ga=T,f=100,t=f,i='$BAR_ID',p=1,c=9,r=1,C=1,q=2;'$(printf '%s' "$VOLBAR/$2.png" | base64 -w0)$'\e\\'
   local at=""; [[ -s $RUN/hover-vol ]] && read -r at < "$RUN/hover-vol"      # the mouse on it: the level a click sets (panel-mouse.py)
-  [[ $at =~ ^[0-9]{1,3}%$ ]] && printf -v at '\e[%d;%dH%s%-4s%s' "$VOL" $((VX + 12)) "$C" "$at" "$R" || at=""
+  [[ $at =~ ^[0-9]{1,3}%$ ]] && printf -v at '\e[%d;%dH%s%s%s%s%*s%s' "$VOL" $((VX + 12)) "$C" "$UL" "$at" "$NOUL" $((4 - ${#at})) "" "$R" || at=""
   locked printf '\e[%d;%dH%16s\e[%d;%dH%s%s%s' "$VOL" "$VX" "" "$VOL" "$VX" "$1" "$pic" "$at"; }
 # progress bar picture (make-seekbar.py): draw_seek moves it on between the redraws of its row
 seek_on=0; seek_p64=""; seek_d64=""; bar_hold=0; disp_key=""; disp_ms=0; disp_at=0
@@ -762,7 +762,7 @@ while :; do
     done
     [[ $muted == 1 ]] && vtxt=mute || vtxt="$vol%"
     # icon 1 + gap 1 + bar 9 + gap 1 + text 4 = 16 cells, centred under the record
-    vol_line="${D}"$'\uf028'" ${vbar}${R} ${D}${vtxt}${R}"
+    vol_line="${C}"$'\uf028'" ${vbar}${R} ${C}${vtxt}${R}"      # (the theme's color, like the play controls)
   else      # no volume to change (a browser without the page script): full, greyed out like the buttons, no links
     vol_line="${OFF}"$'\uf028 \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u25cf 100%'"${R}"
     # YouTube or SoundCloud: a click says why, and how to change that (the page about the browser script)
