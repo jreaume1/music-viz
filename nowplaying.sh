@@ -61,7 +61,7 @@ ctl() {   # $1 = buttons, level with the volume; $2 = time, progress bar and len
   locked printf '\e[%d;%dH%s%*s' "$VOL" "$CX" "$n" $((REPLY > 0 ? REPLY : 0)) ""      # (up to the volume)
   [[ -e $RUN/drag-seek ]] && return
   save "row$CTRL" "$2"; locked printf '\e[%d;%dH\e[K%s' "$CTRL" "$CX" "$2"; }
-idle_ctl() { IDLE_CTL="${D}"; ((SB)) && IDLE_CTL+=" "$'\uf0e2'"    "; IDLE_CTL+=" "$'\uf04a'"     "$'\uf04b'"     "$'\uf04e'" ${R}"; }      # the buttons, while there's nothing to control
+idle_ctl() { IDLE_CTL=""; ((SB)) && IDLE_CTL+="${C} $(link musicviz://spinback/ $'\uf0e2')    "; IDLE_CTL+="${D}"; IDLE_CTL+=" "$'\uf04a'"     "$'\uf04b'"     "$'\uf04e'" ${R}"; }      # the buttons, while there's nothing to control
 barw() { bw=$((G - 6 - 2 * $1)); ((bw < 5)) && bw=5; SX=$((CX + $1 + 2)); }   # progress bar between the times, each $1 wide
 fit() {   # fits everything to the pane: record and text, progress bar, volume and buttons (text without a row left is dropped)
   local h g gap=0 n; h=$(tput lines); cols=$(tput cols); ((h < 4)) && h=4
@@ -211,11 +211,11 @@ place_() { # $1 = image file or "" to clear
   [[ -n $1 && -f $1 ]] && kitten icat --stdin=no --transfer-mode=file --image-id $REC_ID --align left --place ${IMG_W}x${IMG_H}@${IMG_X}x$((ROW - 1)) "$1" 2>/dev/null
   printf '\e[?1002h\e[?1016h'      # icat may switch mouse reporting off
   shown=$1
+  local t=${EPOCHREALTIME/[.,]/} f=""
+  [[ -f $RUN/let-go ]] && { read -r f < "$RUN/let-go"; rm -f "$RUN/let-go"; }      # the hand's angle (panel-mouse.py)
   [[ $1 == */spin.gif ]] || return 0
-  local t=${EPOCHREALTIME/[.,]/} f
   [[ $1 == "$rec_of" ]] || { rec_of=$1; rec_since=$t; [[ -n $rec_held ]] && rec_held=$t; }
-  if [[ -f $RUN/let-go ]]; then read -r f < "$RUN/let-go"; rm -f "$RUN/let-go"      # the hand's angle (panel-mouse.py)
-    [[ $f =~ ^[0-9]+$ ]] && { rec_since=$((t - f * 50000)); [[ -n $rec_held ]] && rec_held=$t; }; fi
+  [[ $f =~ ^[0-9]+$ ]] && { rec_since=$((t - f * 50000)); [[ -n $rec_held ]] && rec_held=$t; }
   turn 1
 }
 secs() { REPLY=""; [[ -n $1 ]] && printf -v REPLY '%d.%06d' $(($1 / 1000000)) $(($1 % 1000000)); }
