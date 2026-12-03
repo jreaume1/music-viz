@@ -4,6 +4,6 @@ foreground = #f3e6f0
 main_color = #ff6b6b
 accent_color = #ffd166
 dim_color = #8c7a8f
-off_color = #4a3a4d
+off_color = #706073
 bar_colors = #3a0ca3 #7209b7 #b5179e #f72585 #ff6b6b #ffd166
 label_colors = #f72585 #ffd166

@@ -15,7 +15,7 @@ choice=${XDG_STATE_HOME:-$HOME/.local/state}/music-viz/theme      # picked with 
 
 declare -A c=([width]=1008 [height]=490 [font]="FiraCode Nerd Font" [font_size]=12 [opacity]=0.6
   [background]=#202020 [foreground]=#dddddd [main_color]=#ff5ef1 [accent_color]=#5ef1ff [dim_color]=#78788c
-  [off_color]=#464654 [bar_colors]="#5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a"
+  [off_color]=#626271 [bar_colors]="#5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a"
   [label_colors]="#bd5eff #5ef1ff" [theme]=default)
 declare -A def=(); for k in "${!c[@]}"; do def[$k]=${c[$k]}; done      # (for --themes)
 LOOK=" font font_size opacity background foreground main_color accent_color dim_color off_color bar_colors label_colors "
