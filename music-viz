@@ -18,10 +18,10 @@ choice=${XDG_STATE_HOME:-$HOME/.local/state}/music-viz/theme      # picked with 
 declare -A c=([width]=1008 [height]=490 [font]="FiraCode Nerd Font" [font_size]=12 [opacity]=0.6
   [background]=#202020 [foreground]=#dddddd [main_color]=#ff5ef1 [accent_color]=#5ef1ff [dim_color]=#78788c
   [off_color]=#626271 [bar_colors]="#5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a"
-  [label_colors]="#bd5eff #5ef1ff" [hint_color]=#bd5eff [theme]=default [browser]=default [hints]=on
+  [label_colors]="#bd5eff #5ef1ff" [hint_color]=#bd5eff [album_color]=#5ea1ff [playlist_color]=#8a6bff [theme]=default [browser]=default [hints]=on
   [sources]="" [brand_colors]=on)
 declare -A def=(); for k in "${!c[@]}"; do def[$k]=${c[$k]}; done      # (for --themes)
-LOOK=" font font_size opacity background foreground main_color accent_color dim_color off_color bar_colors label_colors hint_color "
+LOOK=" font font_size opacity background foreground main_color accent_color dim_color off_color bar_colors label_colors hint_color album_color playlist_color "
 hex='#[0-9A-Fa-f]{6}'
 valid() {   # $1=key $2=value
   case $1 in
@@ -117,9 +117,10 @@ rgb() { printf '%d;%d;%d' "0x${1:1:2}" "0x${1:3:2}" "0x${1:5:2}"; }   # #rrggbb 
 # theme while running. Then visualizer.py's and cava's config.
 colors() {
   mkdir -p "$cache"
-  export MUSICVIZ_MAIN MUSICVIZ_ACCENT MUSICVIZ_DIM MUSICVIZ_OFF MUSICVIZ_HINT MUSICVIZ_LABEL MUSICVIZ_VOLBAR MUSICVIZ_SEEKBAR MUSICVIZ_CAVA MUSICVIZ_THEME
+  export MUSICVIZ_MAIN MUSICVIZ_ACCENT MUSICVIZ_DIM MUSICVIZ_OFF MUSICVIZ_HINT MUSICVIZ_ALBUM MUSICVIZ_PLAYLIST MUSICVIZ_LABEL MUSICVIZ_VOLBAR MUSICVIZ_SEEKBAR MUSICVIZ_CAVA MUSICVIZ_THEME
   MUSICVIZ_MAIN=$(rgb "${c[main_color]}") MUSICVIZ_ACCENT=$(rgb "${c[accent_color]}") MUSICVIZ_DIM=$(rgb "${c[dim_color]}")
   MUSICVIZ_OFF=$(rgb "${c[off_color]}") MUSICVIZ_HINT=$(rgb "${c[hint_color]}")
+  MUSICVIZ_ALBUM=$(rgb "${c[album_color]}") MUSICVIZ_PLAYLIST=$(rgb "${c[playlist_color]}")
   read -ra lab <<< "${c[label_colors]}"; MUSICVIZ_LABEL="${lab[0]}-${lab[1]}"   # the record's label with no cover
   MUSICVIZ_VOLBAR=$cache/volbar-${c[main_color]:1}-${c[dim_color]:1}   # pictures of the bars, per color pair
   MUSICVIZ_SEEKBAR=$cache/seekbar-${c[main_color]:1}-${c[dim_color]:1}
@@ -127,7 +128,7 @@ colors() {
   read -ra bars <<< "${c[bar_colors]}"; local edit=() i v
   for i in "${!bars[@]}"; do edit+=(-e "s/^gradient_color_$((i + 1)) = .*/gradient_color_$((i + 1)) = '${bars[i]}'/"); done
   sed "${edit[@]}" "$share/cava.conf" > "$MUSICVIZ_CAVA.tmp" && mv "$MUSICVIZ_CAVA.tmp" "$MUSICVIZ_CAVA"
-  for v in MAIN ACCENT DIM OFF HINT LABEL VOLBAR SEEKBAR CAVA THEME; do v=MUSICVIZ_$v; printf '%s=%s\n' "$v" "${!v}"; done > "$cache/colors.tmp"
+  for v in MAIN ACCENT DIM OFF HINT ALBUM PLAYLIST LABEL VOLBAR SEEKBAR CAVA THEME; do v=MUSICVIZ_$v; printf '%s=%s\n' "$v" "${!v}"; done > "$cache/colors.tmp"
   mv "$cache/colors.tmp" "$cache/colors"      # last: the scripts take it from here
 }
 colors

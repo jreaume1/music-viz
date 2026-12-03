@@ -81,7 +81,13 @@ theme = default
 # Artist and buttons: The artist's name and the buttons you can use.
 #accent_color = #5ef1ff
 
-# Dim text: The album, the source and other less important text.
+# Album: The album line under the track: its icon and its name.
+#album_color = #5ea1ff
+
+# Playlist: The playlist line, when a song plays from one: its icon and its name.
+#playlist_color = #8a6bff
+
+# Dim text: The times beside the progress bar and other less important text.
 #dim_color = #78788c
 
 # Unavailable buttons: Buttons that don't work right now, such as next when the player doesn't allow

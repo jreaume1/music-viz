@@ -31,6 +31,7 @@ theme() {
   C=$'\e[38;2;'${MUSICVIZ_ACCENT:-94;241;255}m; M=$'\e[38;2;'${MUSICVIZ_MAIN:-255;94;241}m; D=$'\e[38;2;'${MUSICVIZ_DIM:-120;120;140}m
   OFF=$'\e[38;2;'${MUSICVIZ_OFF:-98;98;113}m      # buttons that can't be used now
   H=$'\e[38;2;'${MUSICVIZ_HINT:-189;94;255}m      # the hints about the browser script and the Spotify extension
+  AL=$'\e[38;2;'${MUSICVIZ_ALBUM:-94;161;255}m PL=$'\e[38;2;'${MUSICVIZ_PLAYLIST:-138;107;255}m      # the album and playlist lines
   LABEL=${MUSICVIZ_LABEL:-#bd5eff-#5ef1ff}      # the label of a record without a cover (make-record.sh): one record per theme
   IDLE=$CACHE/idle; [[ $LABEL != "#bd5eff-#5ef1ff" ]] && IDLE=$CACHE/idle-${LABEL//[#]/}
   SEEKBAR=${MUSICVIZ_SEEKBAR:-$CACHE/seekbar}
@@ -386,12 +387,12 @@ sc_last_view() {   # after the SoundCloud button is clicked: show the last track
   for k in 1 2 3 4; do
     row 2 "${M}${B}$(link "$(nav track "$tu")" $''"  $(scroll "$t" $((w-3)))")${R}"
     if [[ -n $a ]]; then row 3 "${C}$(link "$(nav artist "$au")" $''"  $(scroll "$a" $((w-3)))")${R}"
-    else row 3 "${D}"$''"  "$'—'"${R}"; fi
-    if [[ -n $al ]]; then row 4 "${D}$(link "$(nav "go:${alu#https://soundcloud.com}" "$alu")" $''"  $(scroll "$al" $((w-3)))")${R}"
-    else row 4 "${D}"$''"  "$'—'"${R}"; fi
+    else row 3 "${C}"$''"  ${D}"$'—'"${R}"; fi
+    if [[ -n $al ]]; then row 4 "${AL}$(link "$(nav "go:${alu#https://soundcloud.com}" "$alu")" $''"  $(scroll "$al" $((w-3)))")${R}"
+    else row 4 "${AL}"$''"  ${D}"$'—'"${R}"; fi
     nap 0.25; tick=$((tick + 1)); woken && break
   done
-  brand soundcloud; row 5 "${REPLY:-$D}$(link "musicviz://focus/firefox?hint=soundcloud" $''"  SoundCloud · last played")${R}"
+  brand soundcloud; row 5 "${REPLY:-$C}$(link "musicviz://focus/firefox?hint=soundcloud" $''"  SoundCloud · last played")${R}"
   local id more=""      # the other streaming buttons (the sources setting), to go somewhere else instead
   for id in "${S_MENU[@]}"; do [[ $id != soundcloud && ${S_ROW[$id]-} != apps ]] || continue
     brand "$id"; more+="${more:+    }${REPLY:-$C}"; src_label "$id"; more+=$(link "musicviz://launch/$id" "$REPLY"); done
@@ -617,8 +618,8 @@ while :; do
     *)                    sicon=$''; sname=$src ;;
   esac
   # shown as the source it is (sources.py): its name, icon and brand color ($sname stays what the rest goes by)
-  source_of "$url" "$src"; sid=$REPLY; sdisp=$sname; scol=$D
-  if [[ -n $sid ]]; then brand "$sid"; scol=${REPLY:-$D}
+  source_of "$url" "$src"; sid=$REPLY; sdisp=$sname; scol=$C
+  if [[ -n $sid ]]; then brand "$sid"; scol=${REPLY:-$C}
     if [[ $url != file://* ]]; then [[ -n ${S_NAME[$sid]} ]] && sdisp=${S_NAME[$sid]}; [[ -n ${S_ICON[$sid]} ]] && sicon=${S_ICON[$sid]}; fi
   fi
   # SoundCloud keeps reporting the song's details during ads; the userscript can see the ad
@@ -783,12 +784,12 @@ while :; do
     local none="${D}"$'\u2014'"${R}" n=5
     row 2 "${M}${B}$(link "$t_url" "${icon}  $(scroll "$title" $((w-3)))")${R}"
     if [[ -n $artist ]]; then row 3 "${C}$(link "$a_url" $'\uf007'"  $(scroll "$artist" $((w-3)))")${R}"
-    else row 3 "${D}"$'\uf007'"  ${none}"; fi
-    if [[ -n $album ]]; then row 4 "${D}$(link "$l_url" $'\uf51f'"  $(scroll "$album" $((w-3)))")${R}"
+    else row 3 "${C}"$'\uf007'"  ${none}"; fi
+    if [[ -n $album ]]; then row 4 "${AL}$(link "$l_url" $'\uf51f'"  $(scroll "$album" $((w-3)))")${R}"
     elif [[ $sname == YouTube ]]; then n=4      # hardly ever has one: no line for it
-    else row 4 "${D}"$'\uf51f'"  ${none}"; fi
+    else row 4 "${AL}"$'\uf51f'"  ${none}"; fi
     if [[ -n $pl_name ]]; then   # playlist above the source
-      row $((n++)) "${D}$(link "$pl_url" $'\uf03a'"  $(scroll "$pl_name" $((w-3)))")${R}"
+      row $((n++)) "${PL}$(link "$pl_url" $'\uf03a'"  $(scroll "$pl_name" $((w-3)))")${R}"
     fi
     if [[ -n $hint ]] && ((n >= 6)); then row $((n++)) "$src_line   ${H}$(link "$help" $'\uf05a')${R}"      # no room: just its icon
     else row $((n++)) "$src_line"; [[ -n $hint ]] && row $((n++)) "$hint"; fi
