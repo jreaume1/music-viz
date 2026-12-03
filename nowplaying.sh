@@ -663,8 +663,8 @@ while :; do
         # what to install: Safari takes Userscripts, the others Violentmonkey. Counted in the width of the text (above,
         # from the next time round) so it lines up with the rest, like a long title
         ext=Violentmonkey; [[ $p == safari* ]] && ext=Userscripts
-        hint_txt="Add $ext + the browser scripts ›"      # (widest adds the icon)
-        hint="$(link "musicviz://help/$p" "${D}"$'\uf05a'"  Add ${C}$ext${D} + the browser scripts ${C}›")${R}"
+        hint_txt="Add $ext + browser scripts ›"      # (widest adds the icon)
+        hint="$(link "musicviz://help/$p" "${D}"$'\uf05a'"  Add ${C}$ext${D} + browser scripts ${C}›")${R}"
       fi ;;
     esac
   fi

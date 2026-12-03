@@ -117,7 +117,7 @@ Then delete the folder. Remove **music-viz** in System Settings under **System A
 
 These browser scripts let the panel control the volume on YouTube, YouTube Music and SoundCloud pages, show the [playlist](#playlists) you're playing from, and recognize SoundCloud's ads. On SoundCloud, they also open track, artist and album pages without stopping the music. Start `music-viz` first and leave it running: it serves the scripts from your own computer.
 
-While YouTube or SoundCloud plays in a browser without them, the panel shows an **ⓘ Add Violentmonkey + the browser scripts** line (**Userscripts** in Safari) under the track. Click it for a page that explains them and links to both scripts. It goes away once they work; `hints = off` hides it for good.
+While YouTube or SoundCloud plays in a browser without them, the panel shows an **ⓘ Add Violentmonkey + browser scripts** line (**Userscripts** in Safari) under the track. Click it for a page that explains them and links to both scripts. It goes away once they work; `hints = off` hides it for good.
 
 **In Safari,** with the free [Userscripts](https://apps.apple.com/app/userscripts/id1463298887) extension:
 
