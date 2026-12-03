@@ -32,10 +32,16 @@ theme() {
     if [[ -n ${1-} ]]; then python3 "$DIR/make-volbar.py" "$VOLBAR" 2>/dev/null & else python3 "$DIR/make-volbar.py" "$VOLBAR" 2>/dev/null; fi
   fi; }
 theme
-redraw=1; trap 'redraw=1' WINCH      # taken into fresh when a pass starts, so that a resize during one counts for the next
+wake() { [[ -n ${NAP-} ]] && echo >&"$NAP"; }      # ends a nap at once (bash would carry on with it after the trap)
+redraw=1; trap 'redraw=1; wake' WINCH      # taken into fresh when a pass starts, so that a resize during one counts for the next
+poke=0; trap 'poke=1; wake' USR1           # musicviz-url.sh: the view changed, the icons show it at once
+nap() { read -r -t "$1" -u "$NAP" _; return 0; }      # waits like sleep, but a resize or a poke cuts it short
+woken() { ((redraw || poke)); }
 # mouse: panel-mouse.py drags the volume/progress bars and opens clicked links. It finds what is
 # where from the rows saved in $RUN, and keeps us off a bar being dragged with $RUN/drag-<vol|seek>.
 RUN=${XDG_RUNTIME_DIR:-/tmp}/music-viz-panel; mkdir -p -m 700 "$RUN"; rm -f "$RUN"/*; declare -A saved
+echo "$$" > "$RUN/pid"      # (see poke)
+mkfifo "$RUN/nap"; exec {NAP}<>"$RUN/nap"      # never written to: nap reads it
 echo "$PPID" > "$RUN/kitty"      # for the close icon
 touch "$RUN/colors-seen"      # $COLORS newer than this: a theme was picked
 # panel-mouse.py draws on this terminal too: whatever takes more than one write (icat, long rows) holds this
@@ -162,7 +168,7 @@ icon_row() {   # top right: view toggles, pop out / put back, settings, close wh
   printf -v all "%s   " "${i[@]}"
   all=${all%   }
 
-  row 1 "$(printf '%*s' $((cols - TX + 1 - 4 * n)) '')${D}$all${R}"
+  row 1 "$(printf '%*s' $((cols - TX + 1 - 4 * n)) '')${D}$all ${R}"      # (the space: the last one is drawn as wide too)
   return 0
 }
 
@@ -219,9 +225,9 @@ heard_seeks() {
   local l; while read -r -t 0.01 -u "$sk" l; do hear "$l"; done; return 0; }
 listen() {   # waits 0.25 s, or until the player does something else than $st
   local l t rc end=$((${EPOCHREALTIME/[.,]/} + 250000))
-  while t=$((end - ${EPOCHREALTIME/[.,]/})); ((t > 0)); do
+  while t=$((end - ${EPOCHREALTIME/[.,]/})); ((t > 0)) && ! woken; do
     printf -v t '0.%06d' "$t"
-    [[ -n $sk_pid ]] || { sleep "$t"; return 0; }
+    [[ -n $sk_pid ]] || { nap "$t"; return 0; }
     read -r -t "$t" -u "$sk" l; rc=$?
     if ((rc == 0)); then hear "$l"; [[ -n $heard && $heard != "$st" ]] && return 0
     elif ((rc <= 128)); then exec {sk}<&-; sk_pid=""; sk_for=""; fi      # gone: started again by watch_seeks
@@ -300,7 +306,7 @@ sc_last_view() {   # after the SoundCloud button is clicked: show the last track
     else row 3 "${D}"$''"  "$'—'"${R}"; fi
     if [[ -n $al ]]; then row 4 "${D}$(link "$(nav "go:${alu#https://soundcloud.com}" "$alu")" $''"  $(scroll "$al" $((w-3)))")${R}"
     else row 4 "${D}"$''"  "$'—'"${R}"; fi
-    sleep 0.25; tick=$((tick + 1))
+    nap 0.25; tick=$((tick + 1)); woken && break
   done
   row 5 "${D}$(link "musicviz://focus/firefox?hint=soundcloud" $''"  SoundCloud · last played")${R}"
   row 6 "${D}"$''"  ${C}$(link musicviz://launch/spotify $''" Spotify")    $(link musicviz://launch/youtube $''" YouTube")${R}"
@@ -313,7 +319,7 @@ sc_last_view() {   # after the SoundCloud button is clicked: show the last track
 while :; do
   mouse_on
   if [[ $COLORS -nt $RUN/colors-seen ]]; then touch "$RUN/colors-seen"; theme new; saved=(); redraw=1; fi      # all in the new colors
-  ((fresh = redraw, redraw = 0))
+  ((fresh = redraw, redraw = 0, poke = 0))
   if ((fresh)); then printf '\e[2J'; shown="__force__"; fit; fi
   icon_row
   p=$(pick_player)
@@ -370,7 +376,7 @@ while :; do
     barw 4
     ctl "$IDLE_CTL" "${D}-:--  $(printf '─%.0s' $(seq 1 $bw))  -:--${R}"
     save last "$p"; st=""; heard=""; watch_seeks "$p"      # (Space goes on with it: panel-mouse.py, visualizer.py)
-    for k in 1 2 3 4; do listen; [[ $heard == Playing ]] && break; done
+    for k in 1 2 3 4; do listen; [[ $heard == Playing ]] && break; woken && break; done
     continue
   fi
 
@@ -806,7 +812,7 @@ while :; do
     time_row="${D}-:--  $(printf '─%.0s' $(seq 1 $bw))  -:--${R}"; ctl "$controls" "$time_row"
   fi
   for k in 1 2 3 4; do
-    listen; tick=$((tick + 1))
+    listen; tick=$((tick + 1)); woken && break
     [[ -n $heard ]] || heard=$(playerctl -p "$p" status 2>/dev/null)
     if [[ -n $heard && $heard != "$st" ]]; then      # paused, or going on: shown at once, the rest follows
       now=${EPOCHREALTIME/./}; now=${now:0:-3}

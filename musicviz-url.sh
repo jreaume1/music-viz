@@ -32,7 +32,7 @@ esac
 # the program that plays, from its process: Zen and LibreWolf call their players firefox. Pages open in it, its window
 # comes forward (no /proc on macOS: the player's name only)
 exe=""
-if [[ -n $player && -d /proc ]]; then
+if [[ -n $player && $action != view && -d /proc ]]; then
   pid=$(busctl --user status "org.mpris.MediaPlayer2.$player" 2>/dev/null | sed -n 's/^PID=\([0-9]*\)$/\1/p')
   [[ -n $pid ]] && exe=$(readlink -f "/proc/$pid/exe" 2>/dev/null)
   case ${exe##*/} in zen*) cls=zen ;; librewolf*) cls=librewolf ;; esac
@@ -86,8 +86,10 @@ case $action in
     [[ -n ${KITTY_LISTEN_ON-} ]] || exit
     case $player in player) title=nowplaying ;; visualizer) title=cava ;; *) exit ;; esac      # (see session.conf)
     k() { kitten @ --to "$KITTY_LISTEN_ON" "$@" >/dev/null; }
+    exec 8>"$run/view.lock"; flock 8      # quick clicks: one toggle after the other, never both from the same state
     if [[ $(cat "$run/view" 2>/dev/null) == "$player" ]]; then rm -f "$run/view"; k goto-layout splits
-    else printf '%s' "$player" > "$run/view"; k focus-window --match "title:^$title\$"; k goto-layout stack; fi ;;
+    else printf '%s' "$player" > "$run/view"; k focus-window --match "title:^$title\$"; k goto-layout stack; fi
+    pid=$(cat "$run/pid" 2>/dev/null); [[ $pid =~ ^[0-9]+$ ]] && kill -USR1 "$pid" 2>/dev/null ;;      # the icons, at once
   theme)  # the theme menu under the visualizer: music-viz writes the colors the panel's scripts watch
     [[ -n ${MUSICVIZ_LAUNCHER-} && -f $MUSICVIZ_LAUNCHER ]] || exit 1
     exec bash "$MUSICVIZ_LAUNCHER" --set-theme "$player" ;;

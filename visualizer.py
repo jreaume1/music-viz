@@ -358,10 +358,20 @@ def icons():
         if m.group(1) is not None: url = m.group(1)
         elif m.group(2): color = m.group(2) if m.group(2) not in ("\x1b[0m", "\x1b[39m") else DIM
         else:
-            if m.group(3) not in " \n" and url.startswith("musicviz://"):
-                ICONS[x] = url[11:]; out.append(f"\x1b[1;{x}H{color}{m.group(3)}")
+            if m.group(3) not in " \n" and url.startswith("musicviz://"):      # with the space after it: kitty draws
+                ICONS[x] = ICONS[x + 1] = url[11:]; out.append(f"\x1b[1;{x}H{color}{m.group(3)} ")      # it as wide as there
             x += 1
     return "".join(out) + "\x1b[0m"
+
+icons_seen = [None]
+def icons_moved():
+    """True when the view or the panel's top row changed since the last call: the icons are drawn again at once."""
+    def at(name):
+        try: return os.stat(os.path.join(RUNDIR, "music-viz-panel", name)).st_mtime_ns
+        except OSError: return None
+    now = tuple(at(n) for n in ("view", "row1", "geom"))
+    if now == icons_seen[0]: return False
+    icons_seen[0] = now; return True
 
 def pause():
     player = state("now") or state("last")      # last: nothing playing
@@ -515,7 +525,7 @@ def cava(i):
                 left = data[cut.start():] if cut else b""
                 data = data[:cut.start()] if cut else data
             if data: sys.stdout.buffer.write(data); sys.stdout.buffer.flush()
-            if b"J" in data or b"?1049" in data or time.monotonic() - drawn > 1:      # cleared, or once a second
+            if b"J" in data or b"?1049" in data or time.monotonic() - drawn > 1 or icons_moved():      # cleared, or once a second
                 if retheme(): return 0                       # again, with the new theme's colors
                 if not left: write("\x1b7" + bar(i) + "\x1b8"); drawn = time.monotonic()
     finally:
