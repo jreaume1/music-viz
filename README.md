@@ -302,7 +302,7 @@ On Plasma, the icon at the top right of the panel keeps it in view. It works whe
 | Icon at the top right (Plasma) | Click to [pop the panel out](#pop-it-out) or put it back | | |
 | Cross at the top right (while pinned) | Click to close the panel | | |
 | Visualizer | | The next one or the one before | |
-| Arrows and menu button under the visualizer | Click to cycle or open the menu | | |
+| Arrows and the visualizer's name under it | Click the arrows to cycle, the name to open the menu | | |
 | Paintbrush under the visualizer | Click to [choose a theme](#themes) | | |
 | Corners under the visualizer | Click to show only the visualizer, or both again | | |
 | Crossed-out eye under the visualizer | Click to hide the visualizer | | |
@@ -326,7 +326,7 @@ With nothing playing, the empty record can be scratched too, just for fun. It pl
 
 ## Visualizers
 
-The bar under the visualizer has arrows to cycle and a button for the menu, which lists them all. The paintbrush after it opens the [themes](#themes). The two buttons after that show only the visualizer, or hide it. The panel starts with both. The panel remembers your choice.
+The bar under the visualizer has arrows to cycle, and clicking the name between them opens the menu, which lists them all. Right click or Escape closes it. The paintbrush after the arrows opens the [themes](#themes). The two buttons after that show only the visualizer, or hide it. The panel starts with both. The panel remembers your choice.
 
 With the keyboard, click the panel first so it has the focus:
 
