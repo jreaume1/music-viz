@@ -42,17 +42,22 @@ def save(groups, backup=True):
     with open(tmp, "w", encoding="utf-8") as f: f.write(text)
     os.replace(tmp, FILE)
 
-def names(value): return [n for n in value.split(",") if n and n != NAME]
+def names(value, name=NAME): return [n for n in value.split(",") if n and n != name]
 
-def listed(groups, add):
+def ours(groups):
+    """Our rule: the one music-viz --pin made, or else one made by hand for the panel's window class."""
+    mine = lambda g: any(l.strip() == f"wmclass={WINDOW}" for l in g[1])
+    return next((g for g in groups if g[0] == f"[{NAME}]"), None) or next((g for g in groups if g[0] and g[0] != "[General]" and mine(g)), None)
+
+def listed(groups, add, name=NAME):
     """Adds or removes our rule in [General]: newer Plasma keeps an Order list, older ones rules + count."""
     g = next((g for g in groups if g[0] == "[General]"), None)
     if not g: g = ["[General]", []]; groups.insert(1, g)
     old = dict(l.split("=", 1) for l in g[1] if "=" in l)
     new = dict(old)
     keys = [k for k in ("Order", "rules") if k in old] or (["Order", "rules"] if add else [])
-    for k in keys: new[k] = ",".join(names(old.get(k, "")) + ([NAME] if add else []))
-    if "rules" in new: new["count"] = str(len(names(new["rules"])) + add)
+    for k in keys: new[k] = ",".join(names(old.get(k, ""), name) + ([name] if add else []))
+    if "rules" in new: new["count"] = str(len(names(new["rules"], name)) + add)
     g[1][:] = [f"{k}={v}" for k, v in new.items()] + [""]
 
 def call(*args):
@@ -124,11 +129,11 @@ def layer(groups, g, under):
 
 def main(args):
     if "KDE" not in os.environ.get("XDG_CURRENT_DESKTOP", ""): die("--pin, --unpin and --pop need KDE Plasma")
-    groups = load(); ours = next((g for g in groups if g[0] == f"[{NAME}]"), None)
-    if args[0] in ("under", "over"): return layer(groups, ours, args[0] == "under")
-    if args[0] in ("toggle", "home"): return (toggle if args[0] == "toggle" else home)(groups, ours)
+    groups = load(); rule = ours(groups)
+    if args[0] in ("under", "over"): return layer(groups, rule, args[0] == "under")
+    if args[0] in ("toggle", "home"): return (toggle if args[0] == "toggle" else home)(groups, rule)
     if args[0] == "unpin":
-        if not ours: die("not pinned")
+        if not rule: die("not pinned")
     else:
         corner = args[1]
         if corner not in CORNERS: die("choose a place: " + ", ".join(CORNERS))
@@ -136,6 +141,8 @@ def main(args):
         if corner == "center": x += (sw - w) // 2; y += (sh - h) // 2
         if "right" in corner: x += sw - w
         if "bottom" in corner: y += sh - h
+    if rule and rule[0] != f"[{NAME}]":                       # one made by hand: --pin replaces it, --unpin takes it away
+        groups.remove(rule); listed(groups, False, rule[0][1:-1])
     groups = [g for g in groups if g[0] != f"[{NAME}]"]
     listed(groups, args[0] == "pin")
     if args[0] == "pin":

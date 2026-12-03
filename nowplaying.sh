@@ -105,7 +105,7 @@ fit() {   # fits everything to the pane: record and text, progress bar, volume a
   SB=$((VX - CX >= 22))      # room for the spinback button
   if ((BIG)); then : > "$RUN/big"      # (see musicviz-url.sh)
   else rm -f "$RUN/big"; [[ -e $RUN/under ]] && { python3 -I "$DIR/pin.py" over >/dev/null 2>&1 9>&- & }; fi
-  grep -qs '^\[music-viz\]' "${XDG_CONFIG_HOME:-$HOME/.config}/kwinrulesrc" && PINNED=1 || PINNED=0      # by pin.py
+  grep -qsx 'wmclass=pinned-music' "${XDG_CONFIG_HOME:-$HOME/.config}/kwinrulesrc" && PINNED=1 || PINNED=0      # a rule for the panel: pin.py's, or one made by hand
   idle_ctl; beside "$TW" force; }
 GAP=4 TW=0      # cells between the record and the text; width of the text, 0 = no record
 beside() {   # text ($1 wide) in the middle of the panel, record to the left of it (BIG: above it)
