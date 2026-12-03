@@ -11,16 +11,18 @@
 name=${2%%.*}; [[ -n $name ]] || exit 1
 RELAY=${MUSICVIZ_RELAY:-http://127.0.0.1:8974}
 MARK=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz/stream-level-$name
-case $name in firefox|chrom*|brave*|librewolf|google-chrome*|microsoft-edge*|vivaldi|opera) browser=1 ;; *) browser=0 ;; esac
+case $name in firefox|chrom*|brave*|librewolf|zen|google-chrome*|microsoft-edge*|vivaldi|opera) browser=1 ;; *) browser=0 ;; esac
+# the process behind the player: its streams are found by it too (Zen's are named after Zen, its player after Firefox)
+pid=$(busctl --user status "org.mpris.MediaPlayer2.$2" 2>/dev/null | sed -n 's/^PID=\([0-9]*\)$/\1/p')
 streams() {   # "<index> <percent> <muted> <corked>" per stream of this app, playing ones first
   pactl -f json list sink-inputs 2>/dev/null | python3 -Ic '
 import json, sys
-n = sys.argv[1].lower(); keys = ("application.name", "application.process.binary", "application.id", "node.name", "media.name")
+n, pid = sys.argv[1].lower(), sys.argv[2]; keys = ("application.name", "application.process.binary", "application.id", "node.name", "media.name")
 hits = [i for i in json.load(sys.stdin) if any(n in str(i["properties"].get(k, "")).lower() for k in keys[:4])
-        or str(i["properties"].get("media.name", "")).lower() == n]
+        or str(i["properties"].get("media.name", "")).lower() == n or pid and str(i["properties"].get("application.process.id", "")) == pid]
 for i in sorted(hits, key=lambda i: bool(i.get("corked"))):
     v = [c["value"] for c in i["volume"].values()]
-    print(i["index"], round(max(v) * 100 / 65536) if v else 0, int(i["mute"]), int(bool(i.get("corked"))))' "$name" 2>/dev/null
+    print(i["index"], round(max(v) * 100 / 65536) if v else 0, int(i["mute"]), int(bool(i.get("corked"))))' "$name" "$pid" 2>/dev/null
 }
 mpris_vol() { busctl --user get-property "org.mpris.MediaPlayer2.$1" /org/mpris/MediaPlayer2 \
   org.mpris.MediaPlayer2.Player Volume 2>/dev/null | awk '$1=="d"{printf "%d\n", $2*100+0.5}'; }
@@ -30,8 +32,8 @@ case $1 in
     if ((browser)); then
       list=$(streams); src=page; out=$(page vol "$3")
       [[ -n $out ]] || { src=stream; out=$(awk 'NF {print $2, $3; exit}' <<<"$list"); }
-      # Playing without any audible stream: tab muted, muted in the mixer...
-      if ! grep -qE '^[0-9]+ [0-9]+ 0 0$' <<<"$list" && [[ $(playerctl -p "$2" status 2>/dev/null) == Playing ]]; then
+      # Playing without any audible stream: tab muted, muted in the mixer... (no stream found at all: unknown, not muted)
+      if [[ -n $list ]] && ! grep -qE '^[0-9]+ [0-9]+ 0 0$' <<<"$list" && [[ $(playerctl -p "$2" status 2>/dev/null) == Playing ]]; then
         read -r pct muted <<<"${out:-0 0}"; [[ $muted == 1 ]] || out="$pct 2"
       fi
       [[ -n $out ]] && echo "$out $src"
