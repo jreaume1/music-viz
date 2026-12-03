@@ -198,7 +198,7 @@ def volume_preview(bar):
         try:
             with open(HOVER_VOL, "w", encoding="utf-8") as f: f.write(f"{to}%\n")
         except OSError: pass
-        out += f"\x1b[{VOL};{b + 2}H{C}{f'{to}%':<4}{R}"
+        out += f"\x1b[{VOL};{b + 2}H{C}{UL}{to}%{NOUL}{' ' * (3 - len(str(to)))}{R}"      # (underlined, as a button under the mouse)
     put(out.encode())
 
 def preview(bar, px):
@@ -336,7 +336,7 @@ class Bar:
         f = os.path.join(VOLBAR, f"{val}.png")
         if self.b - self.a != 8 or not os.path.exists(f): return False
         pic = f"\x1b_Ga=T,f=100,t=f,i=7002,p=1,c=9,r=1,C=1,q=2;{base64.b64encode(f.encode()).decode()}\x1b\\"
-        put(f"\x1b[{VOL};{self.a}H{' ' * 9}\x1b[{VOL};{self.a}H{pic}\x1b[{VOL};{self.b + 1}H {D}{f'{val}%':<4}{R}".encode())
+        put(f"\x1b[{VOL};{self.a}H{' ' * 9}\x1b[{VOL};{self.a}H{pic}\x1b[{VOL};{self.b + 1}H {C}{f'{val}%':<4}{R}".encode())
         return True
     def draw(self, knob, tail):
         n = self.b - self.a + 1
@@ -361,7 +361,7 @@ class Bar:
     def volume(self, val):
         if val == self.val: return
         self.val = val
-        if not self.picture(val): self.draw((val * (self.b - self.a) + 50) // 100, f" {D}{f'{val}%':<4}{R}")
+        if not self.picture(val): self.draw((val * (self.b - self.a) + 50) // 100, f" {C}{f'{val}%':<4}{R}")
         self.mine = (self.whose(self.url), val, time.monotonic()); self.send("pct")
     @staticmethod
     def whose(url): return re.sub(r"[?&](pct|cur)=[^&]*", "", url)

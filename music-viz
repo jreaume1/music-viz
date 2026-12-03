@@ -157,6 +157,7 @@ look=(-o font_family="${c[font]}" -o font_size="${c[font_size]}"
   -o background="${c[background]}" -o foreground="${c[foreground]}" -o background_opacity="${c[opacity]}"
   -o dynamic_background_opacity=yes
   -o remember_window_size=no -o initial_window_width="${c[width]}" -o initial_window_height="${c[height]}"
+  -o underline_hyperlinks=never
   -o "mouse_map=left press ungrabbed mouse_handle_click link"
   -o "mouse_map=left click ungrabbed no_op"
   -o "mouse_map=left doublepress ungrabbed mouse_handle_click link"
