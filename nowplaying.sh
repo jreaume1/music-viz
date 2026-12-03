@@ -424,7 +424,7 @@ while :; do
   pos=$(playerctl -p "$p" position 2>/dev/null)
   pos_at=${EPOCHREALTIME/./}; pos_at=${pos_at:0:-3}
   watch_seeks "$p"
-  # Firefox doesn't always tell how far a YouTube video is, or how long: then page-volume.user.js can
+  # Firefox doesn't always tell how far a YouTube video is, or how long: then music-viz.user.js can
   if [[ ! $len =~ ^[1-9][0-9]*$ && $url =~ ^https://((www|m|music)\.youtube\.com)/(watch\?(.*&)?v=|shorts/)([A-Za-z0-9_-]{11}) ]]; then
     vid=${BASH_REMATCH[5]}; yt_ms=""; yt_len=""; yt_id=""
     read -r yt_ms yt_len yt_id < <(curl -fs --max-time 0.5 -H 'X-Music-Viz: 1' "http://127.0.0.1:8974/at?host=${BASH_REMATCH[1]}"; echo)
@@ -564,7 +564,7 @@ while :; do
       l_url=$(printf 'musicviz://scnav/%s?cmd=%s&url=%s&hint=%s' "$p" "$(urlenc "go:${sc_alb_url#https://soundcloud.com}")" "$(urlenc "$sc_alb_url")" "$(urlenc "$title")")
     fi
   fi
-  # SoundCloud, YouTube: the playlist it plays from, as told by page-volume.user.js (YouTube: else by the address)
+  # SoundCloud, YouTube: the playlist it plays from, as told by music-viz.user.js (YouTube: else by the address)
   if [[ $sname == SoundCloud || $sname == YouTube ]] && ((!generic)); then
     host=""; [[ $url =~ ^https?://([A-Za-z0-9.-]+) ]] && host=${BASH_REMATCH[1]}
     { read -r pl_src; read -r pl_name; } < <(curl -fs --max-time 0.5 -H 'X-Music-Viz: 1' "http://127.0.0.1:8974/from?host=$host"; echo)
@@ -654,18 +654,25 @@ while :; do
   else      # no volume to change (a browser without the page script): full, greyed out like the buttons, no links
     vol_line="${OFF}"$'\uf028'" \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u25cf 100%${R}"
   fi
-  # a hint while YouTube or SoundCloud plays in a browser without the scripts (browser-scripts.html; hints = off: never)
-  hint=""; hint_txt=""
-  if [[ ${MUSICVIZ_HINTS:-on} != off && $site =~ (^|\.)(youtube\.com|soundcloud\.com)$ ]]; then
-    case ${p%%.*} in firefox|chrom*|brave*|librewolf|zen|google-chrome*|microsoft-edge*|vivaldi|opera|safari)
-      if [[ $vsrc != page ]] || [[ $site == *soundcloud.com && $(curl -fs --max-time 0.3 "http://127.0.0.1:8974/alive?ch=sc") != 1 ]]; then
-        # what to install: Safari takes Userscripts, the others Violentmonkey. Counted in the width of the text (above,
-        # from the next time round) so it lines up with the rest, like a long title
-        ext=Violentmonkey; [[ $p == safari* ]] && ext=Userscripts
-        hint_txt="Add $ext + browser scripts ›"      # (widest adds the icon)
-        hint="$(link "musicviz://help/$p" "${D}"$'\uf05a'"  Add ${C}$ext${D} + browser scripts ${C}›")${R}"
-      fi ;;
-    esac
+  # hints = off: never) a hint while YouTube or SoundCloud plays in a browser without the script (help-browser.html), or
+  # Spotify without the Spicetify extension (help-spotify.html). Counted in the width of the text (above, from the next
+  # time round) so it lines up with the rest, like a long title
+  hint=""; hint_txt=""; need=""
+  if [[ ${MUSICVIZ_HINTS:-on} != off ]]; then
+    if [[ $site =~ (^|\.)(youtube\.com|soundcloud\.com)$ ]]; then
+      case ${p%%.*} in firefox|chrom*|brave*|librewolf|zen|google-chrome*|microsoft-edge*|vivaldi|opera|safari)
+        if [[ $vsrc != page ]] || [[ $site == *soundcloud.com && $(curl -fs --max-time 0.3 "http://127.0.0.1:8974/alive?ch=sc") != 1 ]]; then
+          need="Violentmonkey"; [[ $p == safari* ]] && need=Userscripts      # (Safari takes Userscripts)
+          what="browser script"; help="musicviz://help/$p"
+        fi ;;
+      esac
+    elif [[ $p == spotify* && $(curl -fs --max-time 0.3 "http://127.0.0.1:8974/alive") != 1 ]]; then      # (it asks all the time)
+      need=Spicetify; what="Spotify extension"; help="musicviz://help/$p?page=spotify"
+    fi
+  fi
+  if [[ -n $need ]]; then
+    hint_txt="Add $need + $what ›"      # (widest adds the icon)
+    hint="$(link "$help" "${D}"$'\uf05a'"  Add ${C}$need${D} + $what ${C}›")${R}"
   fi
   volrow "$vol_line" "$vpic"
   draw_info

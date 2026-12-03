@@ -12,7 +12,8 @@ exec 2>>"${XDG_CACHE_HOME:-$HOME/.cache}/music-viz/click.log"; echo "$(date +%T)
 #   musicviz://theme/<name>                  switch the running panel to that theme, and keep it (visualizer.py)
 #   musicviz://reveal/<player>?path=<file or dir/>
 #   musicviz://settings/panel                edit the config (settings.sh)
-#   musicviz://help/<player>                 the page about the browser scripts, in the browser that plays (the panel's hint)
+#   musicviz://help/<player>[?page=spotify]  the page about the browser script, in the browser that plays (the panel's
+#                                            hint), or about the Spotify extension
 #   musicviz://scnav/<player>?cmd=track|artist&url=<fallback>&hint=<title>
 url=$1; D=$(dirname "$(readlink -f "$0")")
 action=$(sed -nE 's#^musicviz://([a-z]+)/.*#\1#p' <<<"$url")
@@ -124,7 +125,8 @@ case $action in
     sleep 0.8; exec "$D/focus-app.sh" dolphin ;;
   settings)   # the gear at the top right: the config in an editor, in a tab of the panel's window
     exec "$D/settings.sh" ;;
-  help)   # the hint under the track: the page about the browser scripts, in the browser that plays, to install them there
+  help)   # the hint under the track: the page about the browser script, in the browser that plays, to install it there; Spotify: about its extension
+    if [[ $(param page) == spotify ]]; then in_player http://127.0.0.1:8974/help/spotify; exit 0; fi      # (the default browser)
     in_player http://127.0.0.1:8974/help
     sleep 0.6; [[ -n $cls ]] && exec "$D/focus-app.sh" "$cls" ;;
   open)

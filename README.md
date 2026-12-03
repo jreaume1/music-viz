@@ -94,7 +94,7 @@ git pull
 makepkg -si
 ```
 
-Then restart the panel, and reinstall the [browser scripts](#soundcloud-and-youtube) if they changed.
+Then restart the panel, and reinstall the [browser script](#soundcloud-and-youtube) if it changed.
 
 ### Uninstall
 
@@ -107,29 +107,34 @@ rm -rf ~/.cache/music-viz ~/.config/music-viz
 ## Players
 
 - **MPRIS players,** such as Spotify, Elisa, VLC and browsers: everything, including the volume.
-- **YouTube and SoundCloud:** install the [browser scripts](#soundcloud-and-youtube) for their volume, playlists, links, ads and tabs.
+- **YouTube and SoundCloud:** install the [browser script](#soundcloud-and-youtube) for their volume, progress, playlists, links, ads and tabs.
 - **Local files:** their tags and embedded covers are read.
 
 ## Optional add-ons
 
 ### SoundCloud and YouTube
 
-These browser scripts let the panel control the volume on YouTube, YouTube Music and SoundCloud pages, show the [playlist](#playlists) you're playing from, and [switch to their tabs](#switching-to-open-tabs). From version 1.5 on, Page volume and playlists also tells how far a YouTube video is, for when Firefox doesn't. On SoundCloud, they also open track, artist and album pages without stopping the music.
+The **music-viz script** connects the panel to your YouTube, YouTube Music and SoundCloud tabs. It runs in the free Violentmonkey extension. Without it, the panel only knows what your browser tells it. With it:
 
-While YouTube or SoundCloud plays in a browser without them, the panel shows an **ⓘ Add Violentmonkey + browser scripts** line under the track. Click it for a page in that browser that explains them and links to both scripts. It goes away once they work; `hints = off` hides it for good.
+- **The volume bar is the site's own volume.** Without the script, the bar turns your whole browser up or down and the site's slider doesn't move, so the two can disagree. With it, they stay in sync both ways: drag one and the other follows.
+- **SoundCloud links keep the music playing.** The song, artist, album and playlist in the panel open in the SoundCloud tab that's playing, just like a link inside SoundCloud, instead of in a new tab.
+- **YouTube shows its time and progress.** Browsers often don't say how long a YouTube video is or how far in you are, so the panel shows `-:--`, an empty progress bar and a grey rewind button. The script reads the time from YouTube's player, so the progress bar, seeking and rewind work.
+- **Playlist names**, even of private playlists and mixes ([Playlists](#playlists)), the [right tab](#switching-to-open-tabs) when you click a title or a button, and grey skip and seek buttons while a SoundCloud ad plays.
 
-1. Install Violentmonkey for [Firefox](https://addons.mozilla.org/firefox/addon/violentmonkey/) or [another browser](https://violentmonkey.github.io/get-it/).
-2. Start `music-viz` and leave it running. It serves the scripts from your own computer.
-3. Open each link and click **Install**:
-   - [Page volume and playlists](http://127.0.0.1:8974/page-volume.user.js)
-   - [SoundCloud links and ad detection](http://127.0.0.1:8974/soundcloud-nav.user.js)
+While YouTube or SoundCloud plays in a browser without the script, the panel shows an **ⓘ Add Violentmonkey + browser script** line under the track. Click it for a page in that browser that explains all this and installs the script. The line goes away once the script works; `hints = off` hides it for good.
+
+1. Install Violentmonkey for [Firefox, Zen or LibreWolf](https://addons.mozilla.org/firefox/addon/violentmonkey/) or [another browser](https://violentmonkey.github.io/get-it/).
+2. Start `music-viz` and leave it running. It serves the script from your own computer.
+3. Open [the music-viz script](http://127.0.0.1:8974/music-viz.user.js) and click **Install**.
 4. Reload any open YouTube and SoundCloud tabs. If Violentmonkey asks to allow requests to `127.0.0.1`, allow them.
 
-To see which version you have, open the script in Violentmonkey and look at its `@version` line. After updating music-viz, restart it, then open the links again, confirm the reinstall and reload the tabs. SoundCloud links and ad detection 1.2 recognizes SoundCloud's ads more reliably.
+**Had the two older scripts?** Before 1.3, music-viz came with two: "music-viz: page volume" and "music-viz: SoundCloud in-tab navigation". The music-viz script (2.0) does what both did: after installing it, remove those two in Violentmonkey's dashboard. To see which version you have, open the script in Violentmonkey and look at its `@version` line. After updating music-viz, restart it, open the link again, confirm the reinstall and reload the tabs.
 
 ### Spotify
 
-Normally, clicking a Spotify track, artist or album opens your browser. With [Spicetify](https://spicetify.app/), it opens in the Spotify app and your music keeps playing. The panel also shows the playlist (or Liked Songs) you're playing from.
+Normally, clicking a Spotify track, artist or album opens Spotify's website in your browser. With [Spicetify](https://spicetify.app/) and the music-viz extension, it opens in the Spotify app and your music keeps playing. The panel also shows the playlist (or Liked Songs) you're playing from.
+
+While Spotify plays without the extension, the panel shows an **ⓘ Add Spicetify + Spotify extension** line under the track. Click it for a page with these steps and buttons to copy each command. `hints = off` hides it.
 
 **1. Install Spicetify** from the AUR:
 
@@ -174,8 +179,8 @@ When a song plays from a playlist, the panel shows its name above the source lin
 | Source | What it needs | Clicking the playlist |
 |---|---|---|
 | Spotify | The [Spotify add-on](#spotify) | Opens it in the Spotify app |
-| SoundCloud, in Firefox | The [Page volume and playlists](#soundcloud-and-youtube) script | Opens it in the playing tab with the SoundCloud links script, otherwise in a new tab |
-| YouTube, in Firefox | Nothing; the same script adds more names | Opens it in a new tab. Mixes jump to the playing tab |
+| SoundCloud, in a browser | The [music-viz script](#soundcloud-and-youtube) | Opens it in the playing tab |
+| YouTube, in a browser | Nothing; the script adds more names | Opens it in a new tab. Mixes jump to the playing tab |
 
 - **Spotify:** playlists and Liked Songs. Albums have their own line.
 - **SoundCloud:** sets and playlists. Albums and EPs are shown on the album line instead. A private set shows the name from its address, and a personal mix shows as "SoundCloud playlist".
@@ -187,7 +192,7 @@ The Spotify, SoundCloud and YouTube buttons look for a tab of that site before t
 
 | Way | Finds | Needs |
 |---|---|---|
-| The [Page volume and playlists](#soundcloud-and-youtube) script, 1.4 or newer | SoundCloud, YouTube and YouTube Music tabs that have played something | Violentmonkey |
+| The [music-viz script](#soundcloud-and-youtube) | SoundCloud, YouTube and YouTube Music tabs that have played something | Violentmonkey |
 | The browser itself | The tab its media keys control | Nothing |
 | [Plasma Integration](https://community.kde.org/Plasma/Browser_Integration) | Any open tab of the three, including Spotify's web player | KDE Plasma and the browser add-on |
 
@@ -206,7 +211,7 @@ cp /usr/share/music-viz/config.example ~/.config/music-viz/config
 |---|---|---|
 | `width`, `height` | `1008`, `490` | Window size in pixels |
 | `theme` | `default` | The colors, see [Themes](#themes) |
-| `hints` | `on` | `off` hides the line suggesting the [browser scripts](#soundcloud-and-youtube) |
+| `hints` | `on` | `off` hides the lines suggesting the [browser script](#soundcloud-and-youtube) and the [Spotify extension](#spotify) |
 | `browser` | `auto` | The browser that the browser, SoundCloud and YouTube buttons open: `auto` is your default browser, or `firefox`, `zen`, `librewolf`, `chrome`, `chromium`, `brave`, `edge`, `vivaldi` or `opera` |
 | `font`, `font_size` | `FiraCode Nerd Font`, `12` | Text |
 | `opacity` | `0.6` | Background opacity, from 0 to 1 |
@@ -303,7 +308,7 @@ A window rule of your own for the panel (window class `pinned-music`, made in Sy
 |---|---|---|---|
 | Record | Drag to scratch | 1/8 turn | 5/8 turn, and dragging turns it 5 times as far |
 | Progress bar | Seek | 2 seconds | 10 seconds |
-| Volume bar | Change the volume. Grey and full when the panel can't change it, such as a browser without the [page volume script](#soundcloud-and-youtube) | 1% | 5% |
+| Volume bar | Change the volume. Grey and full when the panel can't change it, such as a browser without the [music-viz script](#soundcloud-and-youtube) | 1% | 5% |
 | Title, artist, album, playlist, source, ⓘ hint | Click to open the page or jump to the playing app (it lights up under the mouse) | | |
 | Previous, play/pause, next | Click to control playback | | |
 | Gear at the top right, next to the cross | Click to [edit the settings](#customize) | | |
@@ -408,8 +413,8 @@ These were taken at 1008x490 with the default colors and an opaque background. S
 | Boxes instead of icons | Install a Nerd Font, such as `ttf-firacode-nerd` |
 | The visualizer is flat | Check that sound is playing on your default output |
 | Clicking doesn't raise the app | This needs KDE Plasma and `qt6-tools` |
-| The SoundCloud or YouTube volume, playlists or ads don't work | Check the browser script's version and reload the tab |
-| The links for the browser scripts don't open | Start `music-viz` first: it serves them |
+| The SoundCloud or YouTube volume, playlists or ads don't work | Check that the music-viz script is installed and on, and reload the tab. Remove the two older scripts if you still have them |
+| The link for the browser script doesn't open | Start `music-viz` first: it serves it |
 | A visualizer drops back to cava | Look in `~/.cache/music-viz/visualizer.log` |
 | Clicking does nothing | Look in `~/.cache/music-viz/click.log` and `mouse.log` |
 | Spotify links open the browser | Check that the Spicetify extension is applied and `music-viz` is running |
@@ -444,7 +449,8 @@ The relay for the add-ons only accepts connections from your own computer (`127.
 | `make-record.sh`, `make-volbar.py`, `make-seekbar.py` | Draw the record and the bars |
 | `uploader.sh` | Looks up YouTube and SoundCloud pages, playlist names and SoundCloud cover art |
 | `spotify-nav-server.py` | Relay between the panel and the add-ons |
-| `*.user.js`, `musicviz-nav.js` | Browser scripts and Spicetify extension |
+| `music-viz.user.js`, `musicviz-nav.js` | Browser script and Spicetify extension |
+| `help-browser.html`, `help-spotify.html` | The pages the panel's hints open (served at `/help` and `/help/spotify`) |
 | `cava-loop.sh`, `cava.conf`, `visualizer.py` | Visualizers |
 | `themes/*.theme` | Built-in themes |
 | `pin.py` | `--pin`, `--unpin` and popping out |

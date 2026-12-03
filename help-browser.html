@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>music-viz: the browser script</title>
+<style>
+  :root { color-scheme: dark; --bg: #1e1e2e; --card: #262637; --fg: #cdd6f4; --dim: #a6adc8; --main: #f5c2e7; --accent: #89dceb; --box: #313244; --no: #f38ba8; --yes: #a6e3a1; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 system-ui, sans-serif; }
+  main { max-width: 46rem; margin: 0 auto; padding: 2.5rem 1.5rem 3rem; }
+  h1 { color: var(--main); font-size: 1.7rem; line-height: 1.25; margin: 0 0 .75rem; }
+  h2 { color: var(--accent); font-size: 1.2rem; margin: 2.5rem 0 .75rem; }
+  h3 { font-size: 1.05rem; margin: 0 0 .5rem; }
+  p.lead { font-size: 1.08rem; margin: 0; }
+  .dim, .note { color: var(--dim); }
+  .note { font-size: .93rem; }
+  a { color: var(--accent); }
+  .card { background: var(--card); border-radius: .75rem; padding: 1rem 1.25rem; margin: .9rem 0; }
+  .card p { margin: .35rem 0; }
+  .without, .with { display: grid; grid-template-columns: 5.5rem 1fr; gap: .5rem; }
+  .without b { color: var(--no); } .with b { color: var(--yes); }
+  ol { padding-left: 1.3rem; } li { margin: .55rem 0; }
+  .install { display: flex; gap: .75rem; flex-wrap: wrap; margin: .6rem 0; }
+  .install a { background: var(--box); border-radius: .5rem; padding: .6rem 1rem; text-decoration: none; font-weight: 600; }
+  .install a:hover, .install a:focus-visible { outline: 2px solid var(--accent); }
+  code { background: var(--box); border-radius: .3rem; padding: .05rem .35rem; }
+  .linux .mac-only, .mac .linux-only { display: none; }
+  @media (max-width: 34rem) { .without, .with { grid-template-columns: 1fr; gap: 0; } }
+</style>
+</head>
+<body class="{{OS}}">
+<main>
+  <h1>Get more out of YouTube and SoundCloud in music-viz</h1>
+  <p class="lead">Your browser tells music-viz what's playing, but only the basics. The <strong>music-viz script</strong> lets the panel talk to your YouTube or SoundCloud tab directly. It's one small script that runs in a free browser extension: <strong>Violentmonkey</strong><span class="mac-only">, or <strong>Userscripts</strong> in Safari</span>.</p>
+
+  <h2>What it changes</h2>
+
+  <div class="card">
+    <h3>The volume bar matches the site's volume</h3>
+    <div class="without"><b>Without</b><p>The panel's volume bar turns your whole browser up or down, like your system's sound settings do. YouTube's or SoundCloud's own volume slider doesn't move, so the two can disagree: the panel can say 100% while the video plays quietly. If the panel can't find your browser's sound at all, the bar is grey.</p></div>
+    <div class="with"><b>With</b><p>The panel's bar <em>is</em> the site's volume slider, kept in sync both ways. Drag the bar in the panel and the slider on the page moves with it. Change the volume on the page and the panel follows. Muting shows as muted.</p></div>
+  </div>
+
+  <div class="card">
+    <h3>SoundCloud links open in the playing tab, and the music keeps going</h3>
+    <div class="without"><b>Without</b><p>Clicking the song, artist, album or playlist in the panel opens that page in a new tab.</p></div>
+    <div class="with"><b>With</b><p>The SoundCloud tab that's playing goes to that page itself, just like clicking a link inside SoundCloud. The music doesn't stop or start over, and you don't end up with a pile of tabs.</p></div>
+  </div>
+
+  <div class="card">
+    <h3>YouTube's time and progress bar work</h3>
+    <div class="without"><b>Without</b><p>Browsers often don't tell music-viz how long a YouTube video is or how far into it you are. The panel then shows <code>-:--</code> instead of the time, the progress bar stays empty, and you can't click it to jump. The rewind button is greyed out.</p></div>
+    <div class="with"><b>With</b><p>The script reads the time from YouTube's own player. The panel shows how far in you are and how long the video is, the progress bar fills as it plays, you can click it to jump to any point, and rewind works.</p></div>
+  </div>
+
+  <div class="card">
+    <h3>And a few more things</h3>
+    <p><strong>Playlist names:</strong> the playlist you're playing from appears in the panel, even a private playlist or a YouTube mix. Click it to go there.</p>
+    <p><strong>The right tab:</strong> clicking a YouTube title, or the YouTube and SoundCloud buttons under "Nothing playing", takes you to the tab that's already open<span class="linux-only">, even with several of them open</span>.</p>
+    <p><strong>SoundCloud ads:</strong> skip and seek turn grey while an ad plays, as SoundCloud won't let you skip it.</p>
+  </div>
+
+  <h2>Install it</h2>
+  <p>Do this in the browser you play music in. Leave music-viz running while you do: it hands the script over from your own computer.</p>
+
+  <div class="mac-only card">
+    <h3>In Safari</h3>
+    <ol>
+      <li>Install the free <a href="https://apps.apple.com/app/userscripts/id1463298887">Userscripts</a> app from the App Store and open it once.</li>
+      <li>In Safari, open <strong>Settings &gt; Extensions</strong>, turn on Userscripts and allow it on youtube.com and soundcloud.com (or on every website).</li>
+      <li>Open the script below, click the Userscripts button in Safari's toolbar and install the script it found:
+        <div class="install"><a href="/safari/music-viz.user.js">Get the music-viz script for Safari</a></div></li>
+      <li>Reload any open YouTube and SoundCloud tabs.</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h3>In Firefox, Zen, Chrome and others</h3>
+    <ol>
+      <li>Install the free <strong>Violentmonkey</strong> extension:
+        <a href="https://addons.mozilla.org/firefox/addon/violentmonkey/">for Firefox, Zen and LibreWolf</a>, or
+        <a href="https://violentmonkey.github.io/get-it/">for Chrome, Brave, Edge, Vivaldi and Opera</a>.</li>
+      <li>Click the button below. Violentmonkey opens the script: click <strong>Install</strong>.
+        <div class="install"><a href="/music-viz.user.js">Install the music-viz script</a></div></li>
+      <li>Reload any open YouTube and SoundCloud tabs. If Violentmonkey asks whether the script may connect to <code>127.0.0.1</code>, allow it: that's music-viz on your own computer.</li>
+    </ol>
+  </div>
+
+  <p class="note"><strong>Had the older music-viz scripts?</strong> music-viz used to come with two: "music-viz: page volume" and "music-viz: SoundCloud in-tab navigation". This one does what both did. Once it's installed, remove those two in the extension's dashboard.</p>
+  <p class="note"><strong>Privacy:</strong> the script runs only on youtube.com, music.youtube.com and soundcloud.com, and only talks to music-viz on this computer (<code>127.0.0.1</code>). It sends nothing anywhere else, and does nothing until something plays.</p>
+  <p class="note">The hint in the panel goes away by itself once the script is working. To hide it anyway, click the gear in the panel and set <code>hints = off</code>.</p>
+</main>
+</body>
+</html>
