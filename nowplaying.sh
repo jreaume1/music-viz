@@ -91,7 +91,7 @@ ctl() {   # $1 = buttons, level with the volume; $2 = time, progress bar and len
 idle_ctl() { IDLE_CTL=""; ((SB)) && IDLE_CTL+="${C} $(link musicviz://spinback/ $'\uf0e2')    "; IDLE_CTL+="${D}"; IDLE_CTL+=" "$'\uf04a'"     "$'\uf04b'"     "$'\uf04e'" ${R}"; }      # the buttons, while there's nothing to control
 barw() { bw=$((G - 6 - 2 * $1)); ((bw < 5)) && bw=5; SX=$((CX + $1 + 2)); }   # progress bar between the times, each $1 wide
 fit() {   # fits everything to the pane: record and text, progress bar, volume and buttons (text without a row left is dropped)
-  local h g gap=0 n; h=$(tput lines); cols=$(tput cols); ((h < 4)) && h=4
+  local h g gap=0 n; h=$(tput lines); cols=$(tput cols); ((h < 4)) && h=4; PANE_H=$h
   BIG=$((cols >= 150 && h >= 18)); g=$((BIG ? 110 : 130))      # BIG: fullscreen, record above the text
   G=$((cols > g ? g : cols)); BX=$(((cols - G) / 2 + 1))      # the block it's all in, in the middle of a wide pane
   if ((BIG)); then gap=1; IMG_H=$((h - 11 > 16 ? 16 : h - 11))
@@ -128,21 +128,44 @@ beside() {   # text ($1 wide) in the middle of the panel, record to the left of 
   save geom "$g"; icon_row; }
 widest() {   # width of the longest of these lines, with their icons
   local s; REPLY=0; for s; do ((${#s} + 3 > REPLY)) && REPLY=$((${#s} + 3)); done; }
-icon_row() {   # top right: hide / show the visualizer, pop out / put back (pin.py), settings (settings.sh), close while pinned
-  local i=() c=$D
+
+icon_row() {   # top right: view toggles, pop out / put back, settings, close while pinned
+  local i=() view c
+
   if [[ -n ${KITTY_LISTEN_ON-} ]]; then
-    # the player alone: the visualizer's own "only this" button is hidden with it, so it's here too
-    [[ $(cat "$RUN/view" 2>/dev/null) == player ]] && i+=("$(link musicviz://view/visualizer $'\uf065')")
-    [[ -s $RUN/view ]] && c=$C; i+=("$c$(link musicviz://view/player $'\uf080')$D")
+    view=$(cat "$RUN/view" 2>/dev/null)
+
+    # Player-only: vinyl record
+    c=$D
+    [[ $view == player ]] && c=$C
+    i+=("$c$(link musicviz://view/player $'\uf8d9')$D")
+
+    # Visualizer-only: waveform
+    c=$D
+    [[ $view == visualizer ]] && c=$C
+    i+=("$c$(link musicviz://view/visualizer $'\ue473')$D")
   fi
+
   if [[ -n ${MUSICVIZ_POP-} ]]; then
-    if [[ -e $RUN/popped ]]; then i+=("$(link musicviz://pop/toggle $'\uf08d')")
-    else i+=("$(link musicviz://pop/toggle $'\uf08e')"); fi
+    if [[ -e $RUN/popped ]]; then
+      i+=("$(link musicviz://pop/toggle $'\uf08d')")
+    else
+      i+=("$(link musicviz://pop/toggle $'\uf08e')")
+    fi
   fi
-  i+=("$(link musicviz://settings/panel $'\uf013')")      # the gear, next to the cross
-  [[ -n ${MUSICVIZ_POP-} && ! -e $RUN/popped ]] && ((PINNED)) && i+=("$(link musicviz://pop/close $'\uf00d')")
-  local n=${#i[@]} all; printf -v all "%s   " "${i[@]}"; all=${all%   }
-  row 1 "$(printf '%*s' $((cols - TX + 1 - 4 * n)) '')${D}$all${R}"; return 0; }
+
+  i+=("$(link musicviz://settings/panel $'\uf013')")
+  [[ -n ${MUSICVIZ_POP-} && ! -e $RUN/popped ]] && ((PINNED)) &&
+    i+=("$(link musicviz://pop/close $'\uf00d')")
+
+  local n=${#i[@]} all
+  printf -v all "%s   " "${i[@]}"
+  all=${all%   }
+
+  row 1 "$(printf '%*s' $((cols - TX + 1 - 4 * n)) '')${D}$all${R}"
+  return 0
+}
+
 # volume slot: 16 cells to the right of the transport buttons ("" clears it)
 # $2 = volume whose picture goes over the bar, "" for none
 volrow() { [[ -e $RUN/drag-vol ]] && return; save vol "$1"
