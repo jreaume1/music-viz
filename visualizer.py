@@ -507,13 +507,20 @@ def paint(items, i, hover, extra=lambda k: ""):
                    + f"{text.rstrip()}\x1b[0m" + extra(k))
     write("".join(out) + "\x1b[?2026l")
 
+BACK = "Back"      # in the middle under a menu: back to the visualizer, as Escape and a right click do
+
 def menu(i, place=layout, draw_with=paint):
-    """Lets the user pick a mode, with the mouse or the arrow keys and Enter."""
-    size, hover = None, i; write("\x1b[?1003h"); draw = True
+    """Lets the user pick a mode, with the mouse or the arrow keys and Enter (or go back: BACK, Escape, right click)."""
+    size, hover = None, i; write("\x1b[?1003h"); draw = True; back = None; on_back = False
     while True:
         new = os.get_terminal_size(1)
-        if new != size: size, draw = new, True; items = place(*size)
-        if draw: draw_with(items, i, hover); draw = False
+        if new != size:
+            size, draw = new, True; items = place(*size)
+            low = max(y for _, y, _, _ in items); y = min(low + 2, size[1])      # (two rows below it, or the last one)
+            back = ((size[0] - len(BACK)) // 2 + 1, y) if y > low else None
+        if draw:
+            draw_with(items, i, hover); draw = False
+            if back: write(f"\x1b[{back[1]};{back[0]}H" + (MAIN + UL + BACK + NOUL if on_back else DIM + BACK) + "\x1b[0m")
         for b, x, y, pressed in events(0.5):
             if b == "enter":
                 if state("view") == "player": view("player"); continue
@@ -522,8 +529,11 @@ def menu(i, place=layout, draw_with=paint):
             if b in KEYS.values(): hover, draw = move(items, i if hover is None else hover, b), True; continue
             if isinstance(b, str): continue
             if pressed and b == 2: return i
+            was, on_back = on_back, bool(back) and y == back[1] and back[0] <= x < back[0] + len(BACK) and not b & 256
+            if on_back != was: draw = True
+            if on_back and pressed and b == 0: pointer(False); return i
             at = next((k for cx, cy, text, k in items if k is not None and cy == y and cx <= x < cx + len(text) + 2), None)
-            pointer(at is not None and not b & 256)
+            pointer((on_back or at is not None) and not b & 256)
             if at is None:
                 if hover is not None: hover, draw = None, True
                 continue
