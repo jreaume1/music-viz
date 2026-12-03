@@ -374,9 +374,7 @@ def ask(what):
 def bar(i):
     """The bar in the last row, for mode i."""
     cols, rows = os.get_terminal_size(1); a, b, m, t, o = bar_at(cols)
-    only = chr(0xf066 if state("view") == "visualizer" else 0xf065)
-    more = f"\x1b[{rows};{t}H{DIM}\uf1fc" if os.environ.get("MUSICVIZ_LAUNCHER") and t < cols else ""
-    more += f"\x1b[{rows};{o}H{DIM}{only}" if os.environ.get("KITTY_LISTEN_ON") and o < cols else ""
+    more = f"\x1b[{rows};{t}H{MAIN}\uf1fc" if os.environ.get("MUSICVIZ_LAUNCHER") and t < cols else ""
     return (f"\x1b[{rows};1H\x1b[0m\x1b[K{DIM}\x1b[{rows};{a}H\uf053  {MAIN}{MODES[i][0]:^{NAME}}"
             f"\x1b[{rows};{b}H{DIM}\uf054{more}\x1b[0m") + icons()
 
@@ -446,8 +444,7 @@ def paint(items, i, hover, extra=lambda k: ""):
     write("".join(out) + "\x1b[?2026l")
 
 def menu(i, place=layout, draw_with=paint):
-    """Lets the user pick a mode, with the mouse or the arrow keys and Enter. Returns it, or i when they click
-    somewhere else, right click or press Escape. place and draw_with: another menu's layout() and paint()."""
+    """Lets the user pick a mode, with the mouse or the arrow keys and Enter."""
     size, hover = None, i; write("\x1b[?1003h"); draw = True
     while True:
         new = os.get_terminal_size(1)
@@ -455,15 +452,17 @@ def menu(i, place=layout, draw_with=paint):
         if draw: draw_with(items, i, hover); draw = False
         for b, x, y, pressed in events(0.5):
             if b == "enter":
-                if state("view") == "player": view("player"); continue      # hidden: it comes back
+                if state("view") == "player": view("player"); continue
                 return i if hover is None else hover
             if b == "escape": return i
             if b in KEYS.values(): hover, draw = move(items, i if hover is None else hover, b), True; continue
             if isinstance(b, str): continue
-            if pressed and b == 2: return i                                  # right click: back out, like Escape
+            if pressed and b == 2: return i
             at = next((k for cx, cy, text, k in items if k is not None and cy == y and cx <= x < cx + len(text) + 2), None)
+            if at is None:
+                continue
             if at != hover: hover, draw = at, True
-            if pressed and b == 0: return i if at is None else at
+            if pressed and b == 0: return at
 
 def theme_menu():
     """The themes, to pick one with the mouse or the arrow keys and Enter. music-viz then switches the panel to it."""
