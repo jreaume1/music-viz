@@ -28,6 +28,25 @@ case $player in
   elisa*)    cls=elisa ;;
   *)         cls=${player%%.*} ;;
 esac
+# the program that plays, from its process: Zen and LibreWolf call their players firefox. Pages open in it, its window
+# comes forward (no /proc on macOS: the player's name only)
+exe=""
+if [[ -n $player && -d /proc ]]; then
+  pid=$(busctl --user status "org.mpris.MediaPlayer2.$player" 2>/dev/null | sed -n 's/^PID=\([0-9]*\)$/\1/p')
+  [[ -n $pid ]] && exe=$(readlink -f "/proc/$pid/exe" 2>/dev/null)
+  case ${exe##*/} in zen*) cls=zen ;; librewolf*) cls=librewolf ;; esac
+fi
+in_player() {   # open $1 in a new tab of the browser that plays, else as $2 says (default: the default browser)
+  [[ $OSTYPE == darwin* ]] && { player-app "$player" "$1"; return; }      # (mac/bin: the app that plays)
+  case ${exe##*/} in
+    firefox*|zen*|librewolf*) setsid -f "$exe" --new-tab "$1" >/dev/null 2>&1 ;;
+    chrom*|chrome|brave*|msedge|vivaldi*|opera*) setsid -f "$exe" "$1" >/dev/null 2>&1 ;;
+    *) case ${2-} in
+         firefox) setsid -f firefox --new-tab "$1" >/dev/null 2>&1 ;;
+         chromium) setsid -f "$(command -v chromium || echo chromium-browser)" "$1" >/dev/null 2>&1 ;;
+         *) if [[ $OSTYPE == darwin* ]]; then open "$1"; else setsid -f xdg-open "$1" >/dev/null 2>&1; fi ;;
+       esac ;;
+  esac; }
 
 # popped out, filling the screen and nothing playing: what's opened goes over the panel
 run=${XDG_RUNTIME_DIR:-/tmp}/music-viz-panel
@@ -108,23 +127,12 @@ case $action in
   settings)   # the gear at the top right: the config in an editor, in a tab of the panel's window
     exec "$D/settings.sh" ;;
   help)   # the hint under the track: the page about the browser scripts, in the browser that plays, to install them there
-    page=http://127.0.0.1:8974/help
-    pid=$(busctl --user status "org.mpris.MediaPlayer2.$player" 2>/dev/null | sed -n 's/^PID=\([0-9]*\)$/\1/p')
-    exe=$(readlink -f "/proc/$pid/exe" 2>/dev/null)
-    case ${exe##*/} in
-      firefox*|zen*|librewolf*) setsid -f "$exe" --new-tab "$page" >/dev/null 2>&1; [[ ${exe##*/} == zen* ]] && cls=zen ;;
-      chrom*|chrome|brave*|msedge|vivaldi*|opera*) setsid -f "$exe" "$page" >/dev/null 2>&1 ;;
-      *) if [[ $OSTYPE == darwin* ]]; then open "$page"; else setsid -f xdg-open "$page" >/dev/null 2>&1; fi ;;      # (macOS: no /proc)
-    esac
+    in_player http://127.0.0.1:8974/help
     sleep 0.6; [[ -n $cls ]] && exec "$D/focus-app.sh" "$cls" ;;
   open)
     target=$(param url)
     [[ $target =~ ^https://[A-Za-z0-9.-]+/ ]] || exit 1
     [[ $OSTYPE == darwin* ]] && exec player-app "$player" "$target"      # (mac/bin)
-    case $player in
-      firefox*)  setsid -f firefox --new-tab "$target" >/dev/null 2>&1 ;;
-      chromium*) setsid -f "$(command -v chromium || echo chromium-browser)" "$target" >/dev/null 2>&1 ;;
-      *)         setsid -f xdg-open "$target" >/dev/null 2>&1 ;;
-    esac
+    case $player in firefox*) in_player "$target" firefox ;; chromium*) in_player "$target" chromium ;; *) in_player "$target" ;; esac
     sleep 0.6; [[ -n $cls ]] && exec "$D/focus-app.sh" "$cls" ;;
 esac
