@@ -1,4 +1,4 @@
-// What the panel needs Apple's own libraries for, on macOS (see MACOS.md):
+// What the panel needs Apple's own libraries for, on macOS (see README.md):
 //   tap RATE [APP [FIFO]]   what plays (in that app alone, by its bundle id), as 16 bit stereo to stdout or a named pipe
 //   play RATE VOLUME        plays 16 bit stereo from stdin (VOLUME: 65536 is 100%)
 //   watch                   runs the AppleScripts of players.py, and tells when Spotify or Music do something
@@ -123,6 +123,8 @@ static void stop(void) {
 static void start(NSString *app, BOOL anew) {
     NSArray<NSNumber *> *mine = app ? processes(app) : @[];
     if (!anew && [mine isEqualToArray:tapped]) return;
+    // only gone ones: the tap goes on with the rest (making it again while the app's sound starts anew can silence it)
+    if (!anew && mine.count && tap && [[NSSet setWithArray:mine] isSubsetOfSet:[NSSet setWithArray:tapped]]) return;
     stop(); tapped = mine;
     if (app && !mine.count) return;               // it makes no sound yet
     CATapDescription *d = app ? [[CATapDescription alloc] initStereoMixdownOfProcesses:mine]
@@ -166,7 +168,13 @@ static int listen_in(NSString *app) {
     AudioObjectPropertyAddress a = about(kAudioHardwarePropertyDefaultOutputDevice);      // other headphones: another rate
     AudioObjectAddPropertyListenerBlock(kAudioObjectSystemObject, &a, dispatch_get_main_queue(), ^(UInt32 n, const AudioObjectPropertyAddress *p) { start(app, YES); });
     a = about(kAudioHardwarePropertyProcessObjectList);
-    if (app) AudioObjectAddPropertyListenerBlock(kAudioObjectSystemObject, &a, dispatch_get_main_queue(), ^(UInt32 n, const AudioObjectPropertyAddress *p) { start(app, NO); });
+    // the app's processes changed: taken in once they're settled. (A browser's seek starts its sound anew, and the
+    // tap made again in the middle of that left Safari silent until the next seek)
+    static unsigned settling;
+    if (app) AudioObjectAddPropertyListenerBlock(kAudioObjectSystemObject, &a, dispatch_get_main_queue(), ^(UInt32 n, const AudioObjectPropertyAddress *p) {
+        unsigned mine = ++settling;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ if (mine == settling) start(app, NO); });
+    });
     [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer) { if (getppid() == 1) exit(0); }];
     CFRunLoopRun();
     return 0;

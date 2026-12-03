@@ -15,12 +15,16 @@
   /playing      -> address of the page that's playing, and its browser. Needs the header too
   /setvol?host=&pct=  asks that page to change its volume. Needs an X-Music-Viz header: other
                 websites can't send one here, so only the panel can change the volume
+  /seek?host=&ms=&len=  asks that page to seek to ms of len, in ms (needs the header too), if it said it can (s=1
+                in /page: Safari's script, which seeks with the site's own bar). The reply is "ok" if it was asked
+  /skip?host=&cmd=next|previous  the same for the next or previous song (no cmd: "ok" if it can)
   /focus?host=  asks that page to bring its tab to the front (needs the header too); the reply is its browser,
                 or nothing if there's no such page or its script is too old to do it
   /src?id=&from=&fname=  that page says which playlist it plays from: path of the set (SoundCloud) or list id
                 (YouTube), and its name if known. Needs an X-Music-Viz header, like /setvol
   /from?host=   -> those two, one per line, for the page /vol would take. Needs the header too
-  /soundcloud-nav.user.js, /page-volume.user.js  -> the userscripts (Violentmonkey installs them)"""
+  /soundcloud-nav.user.js, /page-volume.user.js  -> the userscripts (Violentmonkey installs them)
+  /safari/soundcloud-nav.user.js, /safari/page-volume.user.js  -> the same for Safari's Userscripts (macOS)"""
 import os, re, threading, time, unicodedata, http.server, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 OK = {"": re.compile(r'^/((track|album|artist|playlist)/[A-Za-z0-9]{10,40}|collection/tracks)$'),
@@ -69,7 +73,7 @@ def report(q, agent=""):
             if one("playing") != "1" or not p["playing"]: p["when"] = now
         can = one("f") == "1" and re.search(r"Firefox|Chrome", agent)
         p["focus"] = {"Firefox": "firefox", "Chrome": "chrom"}[can.group()] if can else ""
-        p.update(host=host, top=one("top"), seen=now, playing=one("playing") == "1")
+        p.update(host=host, top=one("top"), seen=now, playing=one("playing") == "1", seeks=one("s") == "1")
         p["at"] = (int(one("t")), int(one("d")), one("v"), now) if MS.fullmatch(one("t")) and MS.fullmatch(one("d")) and VIDEO.fullmatch(one("v")) else None
         if now > p["hold"]: p.update(vol=int(vol), muted=int(one("muted") == "1"))
         return "" if one("w") == "0" else take(p)
@@ -113,6 +117,22 @@ def getplaying():
         p = find("")
         if not p or p["top"]: return ""                # (embedded in another site)
         return f'https://{p["host"]}/{"watch?v=" + p["at"][2] if p["at"] else ""}\n{p["focus"]}'
+
+def seek(host, ms, length):
+    """Asks the page from that host to seek itself to ms of length ms, if it can (Safari's script, macOS): "ok" if it was asked."""
+    with lock:
+        p = find(host) if MS.fullmatch(ms) and MS.fullmatch(length or "0") else None
+        if not p or not p.get("seeks"): return ""
+        p["want"] = f"seek:{ms}:{length or 0}"; lock.notify_all()
+        return "ok"
+
+def skip(host, cmd):
+    """Asks the page from that host to go to the next or previous song itself, if it can (as for seek). No cmd: whether it can."""
+    with lock:
+        p = find(host) if cmd in ("", "next", "previous") else None
+        if not p or not p.get("seeks"): return ""
+        if cmd: p["want"] = cmd; lock.notify_all()
+        return "ok"
 
 def setvol(host, pct):
     with lock:
@@ -163,6 +183,10 @@ class H(http.server.BaseHTTPRequestHandler):
             if self.headers.get("X-Music-Viz"): source(q)
             return self.reply("")
         if u.path == "/from": return self.reply(getfrom(host) if self.headers.get("X-Music-Viz") else "")
+        if u.path == "/seek":
+            return self.reply(seek(host, q.get("ms", [""])[0], q.get("len", [""])[0]) if self.headers.get("X-Music-Viz") else "")
+        if u.path == "/skip":
+            return self.reply(skip(host, q.get("cmd", [""])[0]) if self.headers.get("X-Music-Viz") else "")
         if u.path == "/focus": return self.reply(focus(host) if self.headers.get("X-Music-Viz") else "")
         if u.path == "/at": return self.reply(getat(host) if self.headers.get("X-Music-Viz") else "")
         if u.path == "/playing": return self.reply(getplaying() if self.headers.get("X-Music-Viz") else "")
@@ -171,6 +195,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if u.path in ("/soundcloud-nav.user.js", "/page-volume.user.js"):
             return self.reply(open(os.path.join(HERE, u.path[1:])).read(),
                               "text/javascript")
+        if u.path in ("/safari/soundcloud-nav.user.js", "/safari/page-volume.user.js"):      # (for Userscripts, macOS)
+            return self.reply(open(os.path.join(HERE, "mac", u.path[1:])).read(), "text/javascript")
         self.reply("")
     def log_message(self, *a): pass
 http.server.ThreadingHTTPServer(("127.0.0.1", 8974), H).serve_forever()
