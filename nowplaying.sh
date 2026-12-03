@@ -363,6 +363,21 @@ while :; do
     [[ -s $dk ]] && art="file://$dk" || art=""      # (if not, the file's embedded cover, below)
   fi
   url=$(playerctl -p "$p" metadata xesam:url 2>/dev/null)
+  # Chromium-based browsers don't say which page plays, nor the artist: Plasma Browser Integration does, for the same
+  # browser (kde:pid: its process). The page tells the site (and so the source, hints, the script's volume...)
+  if [[ -z $url && $p =~ ^(chrom|brave|vivaldi|opera|google-chrome|microsoft-edge) ]]; then
+    bpid=$(busctl --user status "org.mpris.MediaPlayer2.$p" 2>/dev/null | sed -n 's/^PID=\([0-9]*\)$/\1/p')
+    if [[ -n $bpid ]] && [[ $(playerctl -p plasma-browser-integration metadata kde:pid 2>/dev/null) == "$bpid" ]]; then
+      url=$(playerctl -p plasma-browser-integration metadata xesam:url 2>/dev/null)
+      if [[ -z $artist ]]; then
+        k_title=$(playerctl -p plasma-browser-integration metadata xesam:title 2>/dev/null)
+        k_artist=$(playerctl -p plasma-browser-integration metadata xesam:artist 2>/dev/null)
+        # "<title> by <artist>" from the browser: the page's own two (if they're the same song)
+        [[ -n $k_artist && $title == "$k_title"* ]] && { title=$k_title; artist=$k_artist; }
+      fi
+      [[ -z $art ]] && art=$(playerctl -p plasma-browser-integration metadata mpris:artUrl 2>/dev/null)
+    fi
+  fi
   # browsers sometimes report the tab's page title instead of the track metadata:
   #   "Stream <title> by <artist> | Listen online for free on SoundCloud", "<title> - YouTube"
   if [[ $title =~ ^Stream\ (.+)\ by\ (.+)\ \|\ Listen\ online\ for\ free\ on\ SoundCloud$ ]]; then
@@ -652,7 +667,7 @@ while :; do
     # icon 1 + gap 1 + bar 9 + gap 1 + text 4 = 16 cells, centred under the record
     vol_line="${D}"$'\uf028'" ${vbar}${R} ${D}${vtxt}${R}"
   else      # no volume to change (a browser without the page script): full, greyed out like the buttons, no links
-    vol_line="${OFF}"$'\uf028'" \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u25cf 100%${R}"
+    vol_line="${OFF}"$'\uf028 \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u25cf 100%'"${R}"
   fi
   # hints = off: never) a hint while YouTube or SoundCloud plays in a browser without the script (help-browser.html), or
   # Spotify without the Spicetify extension (help-spotify.html). Counted in the width of the text (above, from the next
