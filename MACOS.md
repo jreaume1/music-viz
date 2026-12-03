@@ -33,6 +33,17 @@ music-viz
 
 You can close Terminal after that: the panel stays. Close its window to stop it. The settings are the same as on Linux: copy `config.example` to `~/.config/music-viz/config`.
 
+## Pin it
+
+```sh
+music-viz --pin center    # or top-left, top-right, bottom-left, bottom-right
+music-viz --unpin
+```
+
+A pinned panel sits on the desktop below your windows, without a titlebar, and starts there every time. It's on the main screen (the one with the menu bar). Close it with the cross at its top right. See [Pin it to your desktop](README.md#pin-it-to-your-desktop).
+
+To start it when you log in, make a launch agent in `~/Library/LaunchAgents` that runs `music-viz` (with `RunAtLoad` and `AbandonProcessGroup`), or add a login item that runs it.
+
 ## Permissions
 
 macOS asks for these the first time. Nothing that's recorded is saved or sent anywhere.
@@ -55,7 +66,7 @@ If the first one never shows up, or the visualizer stays flat: open **System Set
 ## Not on macOS
 
 - Scrolling over the visualizer to change it, which a trackpad does too easily. Use the menu, the arrows or the keys, or click the visualizer.
-- Pinning, popping out and opening apps over the fullscreen panel (these are for KDE Plasma).
+- Moving and resizing the panel while it's popped out. Opening apps over the fullscreen panel (that's for KDE Plasma).
 - A volume slider for apps that don't have one macOS can set, and for browsers without the scripts.
 - Local files' own tags and folders.
 - Muting a player that goes on playing while you scratch.

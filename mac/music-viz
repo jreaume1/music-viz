@@ -3,10 +3,10 @@
 # macOS doesn't have. See MACOS.md.
 #   music-viz            start the panel
 #   music-viz --check    what works here, to report a problem (play something first)
+#   music-viz --pin <place>, --unpin, --pop    as on Plasma (mac/pin.py)
 mac=$(cd "$(dirname "$0")" && pwd -P) || exit 1
 for brew in "$(command -v brew)" /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$brew" ] && break; done
 [ -x "$brew" ] || { echo "music-viz: this needs Homebrew, see MACOS.md" >&2; exit 1; }
-case ${1-} in --pin|--unpin|--pop) echo "music-viz: $1 is for KDE Plasma only" >&2; exit 1 ;; esac
 MUSICVIZ_BREW=$("$brew" --prefix); MUSICVIZ_SHARE=${mac%/*}
 MUSICVIZ_HELPER=$mac/build/music-viz.app/Contents/MacOS/music-viz-helper
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz; XDG_RUNTIME_DIR=$cache/run
@@ -18,7 +18,7 @@ export MUSICVIZ_BREW MUSICVIZ_SHARE MUSICVIZ_HELPER XDG_RUNTIME_DIR PATH LANG LC
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR" || exit 1
 
 # The panel runs on its own, so that it stays when the terminal closes
-if [ "${1-}" != --check ] && [ -z "${MUSICVIZ_DETACHED-}" ]; then
+if [ -z "${1-}" ] && [ -z "${MUSICVIZ_DETACHED-}" ]; then      # (not --check, --pin and such)
   log=$cache/music-viz.log
   pid=$(MUSICVIZ_DETACHED=1 python3 -Ic 'import os, sys
 pid = os.fork()
