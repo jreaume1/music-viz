@@ -8,6 +8,14 @@ if curl -fs --max-time 0.5 http://127.0.0.1:8974/alive >/dev/null; then
   echo "music-viz-dev: close it first, or the add-ons will talk to that one instead of this source." >&2
 fi
 
+# from a terminal: in a session of its own, like music-viz, so closing the terminal leaves the panel open
+# (here, as the copy of music-viz below goes away when this script ends)
+if [[ -z ${MUSICVIZ_DETACHED-} && ( -z ${1-} || ${1-} == --theme* ) ]] && { [[ -t 0 ]] || [[ -t 1 ]]; }; then
+  log=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz/panel.log; mkdir -p "${log%/*}"
+  MUSICVIZ_DETACHED=1 setsid -f bash "$0" "$@" </dev/null >>"$log" 2>&1
+  echo "music-viz-dev: started (its messages go to $log)"; exit 0
+fi
+
 tmp=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/music-viz-dev.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 sed "s|/usr/share/music-viz|$src|g" "$src/session.conf" > "$tmp/session.conf"
