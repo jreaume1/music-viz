@@ -56,7 +56,7 @@ It was developed on one computer:
 - **Older Plasma versions.** `--pin` tries to handle their window-rule format, but that hasn't been tested. Popping out needs Plasma 6.
 - **Scaled displays** (anything other than 100%). `--pin` may choose the wrong position or size.
 - **Multiple monitors.** `--pin` uses the primary screen, and there's no option to choose another.
-- **`--pin center` on Plasma.** It was made and used on macOS; on Plasma it hasn't been run yet.
+- **`--pin center`.** It hasn't been run on Plasma yet.
 - **Other desktops,** such as GNOME, Hyprland and Sway.
 - **Clicking a playlist line.** Spotify, SoundCloud and YouTube playlists have all been detected while playing, but the links haven't been clicked.
 - **Switching to open tabs** with the browser script or Plasma Integration. Both have only been checked with simulated tabs. Switching through the browser itself has been run once, with YouTube in Firefox.
