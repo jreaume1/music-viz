@@ -44,7 +44,14 @@ case $src in
     if [[ $path == */* && ! $path =~ ^(discover|stream|feed|you|search|charts|upload|messages|notifications|settings|tags|stations)(/|$) &&
           ! $path =~ ^[^/]+/(sets|albums|tracks|popular-tracks|reposts|likes|followers|following|comments)(/|$) ]]; then
       tu=$page
-    else
+      # ...unless SoundCloud went on to the next song and left the tab where it was: that page is another track's
+      other=$(sc_api "/resolve?url=$(enc "$tu")" | python3 -Ic '
+import json, sys
+t = json.load(sys.stdin).get("title", "").strip().lower()
+print(1 if t and t != sys.argv[1].strip().lower() else "")' "$title" 2>/dev/null)
+      [[ -n $other ]] && tu=""      # (its title unknown, the API out of reach: the page it is)
+    fi
+    if [[ -z $tu ]]; then
       # 2) playing from a feed: find the track by exact title on the search page
       html=$(curl -fsSL --max-time 10 -A "$UA" "https://soundcloud.com/search/sounds?q=$(enc "$title $artist")")
       tpath=$(python3 -Ic '

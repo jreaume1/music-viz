@@ -14,7 +14,11 @@ TX=18 CTRL=8                                  # text column; row of the volume, 
 # row, or on the last row scrolling the whole panel up (and leaving rows drawn before above the new ones)
 printf '\e[?25l\e[?7l\e[2J'; trap 'printf "\e[?25h\e[?7h"; clear_img; clear_bar' EXIT
 REC_ID=7001 BAR_ID=7002 SEEK_ID=7003                       # kitty image ids: the record and the volume bar (panel-mouse.py)
-clear_img() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $REC_ID; }
+clear_img() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $REC_ID; sent=""; }
+wipe() {   # the pane empty, but for the record's picture: kitty keeps that (\e[2J would throw it away), to put it where it goes
+  printf '\e[H\e[J\e_Ga=d,d=i,i=%d,q=2\e\\' $REC_ID; printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $BAR_ID $SEEK_ID 7004 7005 7006
+  rm -f "$RUN/hover-seek" "$RUN/hover-vol"; shown=__moved__; }
+sent="" sent_box="" REC_FIT=""      # the record kitty has (icat), and for which size; how to fit it in (see beside)
 clear_bar() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $BAR_ID; }
 # The colors music-viz chose (MUSICVIZ_*). It writes them to $COLORS too, again when a theme is picked from the
 # panel: then theme new takes them on
@@ -108,7 +112,10 @@ ctl() {   # $1 = buttons, level with the volume; $2 = time, progress bar and len
   mid "$1" $c $CX; save "row$VOL" "$REPLY"; n=$REPLY; len_of "$n"; c=$((VX - CX - REPLY)); lit "$n"      # (the button under the mouse)
   locked printf '\e[%d;%dH%s%*s' "$VOL" "$CX" "$REPLY" $((c > 0 ? c : 0)) ""      # (up to the volume)
   [[ -e $RUN/drag-seek ]] && return
-  save "row$CTRL" "$2"; locked printf '\e[%d;%dH\e[K%s' "$CTRL" "$CX" "$2"; }
+  # the mouse on the progress bar: where a click goes, in place of the time (panel-mouse.py)
+  local at=""; ((seek_on)) && [[ -s $RUN/hover-seek ]] && read -r at < "$RUN/hover-seek"
+  [[ $at =~ ^\ *[0-9:]+$ ]] && at=$(printf '\e[%d;%dH%s%s%s' "$CTRL" "$CX" "$C" "$at" "$R") || at=""
+  save "row$CTRL" "$2"; locked printf '\e[%d;%dH\e[K%s%s' "$CTRL" "$CX" "$2" "$at"; }
 idle_ctl() { IDLE_CTL=""; ((SB)) && IDLE_CTL+="${C} $(link musicviz://spinback/ $'\uf0e2')    "; IDLE_CTL+="${D}"; IDLE_CTL+=" "$'\uf04a'"     "$'\uf04b'"     "$'\uf04e'" ${R}"; }      # the buttons, while there's nothing to control
 barw() { bw=$((G - 6 - 2 * $1)); ((bw < 5)) && bw=5; SX=$((CX + $1 + 2)); }   # progress bar between the times, each $1 wide
 fit() {   # fits everything to the pane: record and text, progress bar, volume and buttons (text without a row left is dropped)
@@ -144,7 +151,12 @@ beside() {   # text ($1 wide) in the middle of the panel, record to the left of 
   if ((TW && !BIG)); then TX=$((TC - TW / 2)); IMG_X=$((TX - 1 - GAP - IMG_W)); ((IMG_X < 0)) && { IMG_X=0; TX=$((IMG_W + GAP + 1)); }
   else IMG_X=$((BX - 1 + (G - IMG_W) / 2)); TX=$BX; fi
   g="$CTRL $IMG_W $IMG_H $IMG_X $ROW $TX $CX $VX $VOL"
-  [[ $g == "${saved[geom]-}" && $tr == "$TR" ]] || { rm -f "$RUN"/row*; saved=(); shown="__force__"; printf '\e[2J'; }      # (nothing left where things were)
+  if [[ $g != "${saved[geom]-}" || $tr != "$TR" ]]; then rm -f "$RUN"/row*; saved=(); wipe      # (nothing left where things were)
+    # the record moved to its new place at once (see place_), as icat fits it in: as high as its rows, unless that's too wide
+    local px; px=$(kitten icat --print-window-size 2>/dev/null)
+    if [[ $px =~ ^([0-9]+)x([0-9]+)$ ]] && ((IMG_W * BASH_REMATCH[1] * PANE_H < IMG_H * BASH_REMATCH[2] * cols)); then REC_FIT="c=$IMG_W"
+    else REC_FIT="r=$IMG_H"; fi
+  fi
   [[ $tr == "$TR" ]] || for ((y = ROW; y < CTRL; y++)); do printf '\e[%d;%dH\e[K' "$y" "$TX"; done      # the text moves
   save geom "$g"; icon_row; }
 widest() {   # width of the longest of these lines, with their icons
@@ -191,10 +203,13 @@ icon_row() {   # top right: view toggles, pop out / put back, settings, close wh
 volrow() { [[ -e $RUN/drag-vol ]] && return; save vol "$1"
   local pic; pic=$(clear_bar)
   [[ -n $2 ]] && pic=$'\e['$VOL';'$((VX + 2))$'H\e_Ga=T,f=100,t=f,i='$BAR_ID',p=1,c=9,r=1,C=1,q=2;'$(printf '%s' "$VOLBAR/$2.png" | base64 -w0)$'\e\\'
-  locked printf '\e[%d;%dH%16s\e[%d;%dH%s%s' "$VOL" "$VX" "" "$VOL" "$VX" "$1" "$pic"; }
+  local at=""; [[ -s $RUN/hover-vol ]] && read -r at < "$RUN/hover-vol"      # the mouse on it: the level a click sets (panel-mouse.py)
+  [[ $at =~ ^[0-9]{1,3}%$ ]] && printf -v at '\e[%d;%dH%s%-4s%s' "$VOL" $((VX + 12)) "$C" "$at" "$R" || at=""
+  locked printf '\e[%d;%dH%16s\e[%d;%dH%s%s%s' "$VOL" "$VX" "" "$VOL" "$VX" "$1" "$pic" "$at"; }
 # progress bar picture (make-seekbar.py): draw_seek moves it on between the redraws of its row
-seek_on=0; bar_hold=0; disp_key=""; disp_ms=0; disp_at=0
-clear_seek() { ((seek_on)) && printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $SEEK_ID; seek_on=0; }
+seek_on=0; seek_p64=""; bar_hold=0; disp_key=""; disp_ms=0; disp_at=0
+clear_seek() { ((seek_on)) && printf '\e_Ga=d,d=I,i=%d,q=2\e\\\e_Ga=d,d=I,i=7004,q=2\e\\\e_Ga=d,d=I,i=7005,q=2\e\\' $SEEK_ID; seek_on=0
+  rm -f "$RUN/hover-seek"; }      # (7004: panel-mouse.py's light bar up to the mouse; 7005: the played part, over that)
 draw_seek() {
   ((seek_on)) || return
   # being dragged: leave it alone, and afterwards wait for a fresh position
@@ -205,6 +220,9 @@ draw_seek() {
   f=$((ms * W / (len / 1000))); ((f < 0)) && f=0; ((f > W)) && f=$W
   printf '\e[%d;%dH\e_Ga=T,f=100,t=f,i=%d,p=1,x=%d,y=0,w=%d,h=20,c=%d,r=1,C=1,q=2;%s\e\\' \
     $CTRL $SX $SEEK_ID $((W - f)) $W $bw "$seek_b64"
+  # the played part again, over panel-mouse.py's light bar up to the mouse: that shows only ahead of it
+  [[ -n $seek_p64 ]] && printf '\e_Ga=T,f=100,t=f,i=7005,p=1,x=%d,y=0,w=%d,h=20,c=%d,r=1,C=1,z=2,q=2;%s\e\\' \
+    $((W - f)) $W $bw "$seek_p64"
 }
 # the position shown: runs on its own, eased towards what the player says (some only report whole seconds)
 track_seek() {   # $1 = position in ms, measured at $pos_at
@@ -281,10 +299,19 @@ turn() {   # $1: put it at the angle it should have. (Where kitty is in a gif ca
 place_() { # $1 = image file or "" to clear
   [[ -e $RUN/drag-rec ]] && { shown="__force__"; return; }      # record in hand (panel-mouse.py draws it)
   [[ $1 == "$shown" && ! -e $RUN/let-go ]] && return
-  clear_img
+  # the same record after a resize: still in kitty, so there at once, scaled to where it goes. Of another size now, it's
+  # made again (next time round), and stays meanwhile: icat's takes its place, without a moment of nothing
+  if [[ $shown == __moved__ && -n $1 && $1 == "$sent" && -n $REC_FIT && ! -e $RUN/let-go ]]; then
+    printf '\e[%d;%dH\e_Ga=p,i=%d,p=1,%s,C=1,z=50,q=2\e\\\e[1;1H' "$ROW" $((IMG_X + 1)) $REC_ID "$REC_FIT"
+    local v=""; [[ -f $RUN/view ]] && read -r v < "$RUN/view"      # (only the visualizer shown: not seen, so not made again)
+    [[ $sent_box == "$IMG_W $IMG_H" || $v == visualizer ]] && shown=$1 || shown=__resize__
+    return 0
+  fi
+  [[ $shown == __resize__ && $1 == "$sent" ]] || clear_img
   local y; for ((y = ROW; y < ROW + IMG_H; y++)); do printf '\e[%d;1H%*s' "$y" $((BIG ? cols : TX - 1)) ""; done    # stray text under it
   printf '\e[1;1H'      # (anything icat ends with lands at the top, so it can't scroll the panel)
-  [[ -n $1 && -f $1 ]] && kitten icat --stdin=no --transfer-mode=file --image-id $REC_ID --align left --place ${IMG_W}x${IMG_H}@${IMG_X}x$((ROW - 1)) "$1" 2>/dev/null
+  [[ -n $1 && -f $1 ]] && kitten icat --stdin=no --transfer-mode=file --image-id $REC_ID --align left --place ${IMG_W}x${IMG_H}@${IMG_X}x$((ROW - 1)) "$1" 2>/dev/null &&
+    { sent=$1; sent_box="$IMG_W $IMG_H"; }
   printf '\e[?1003h\e[?1016h\e[?7l'      # icat may switch mouse reporting off (1003: moves too, for lit()), and wrapping on
   shown=$1
   local t=${EPOCHREALTIME/[.,]/} f=""
@@ -294,6 +321,17 @@ place_() { # $1 = image file or "" to clear
   [[ $f =~ ^[0-9]+$ ]] && { rec_since=$((t - f * 50000)); [[ -n $rec_held ]] && rec_held=$t; }
   turn 1
 }
+painted=0      # what the last pass drew, which repaint can draw again: 1 a track, 2 nothing playing (0: neither)
+repaint() {   # resized: it all where it goes now, from what the last pass found (it looks again right after)
+  case $painted in
+    1) widest "$title" "$artist" "$album" "$pl_name" "$sname" "${hint_txt-}"; beside "$REPLY"
+       place "$img"; volrow "$vol_line" "$vpic"; draw_info; time_bar again ;;
+    2) idle_paint ;;
+  esac; }
+fresh_view() { printf '\e[?2026h'; wipe; fit; repaint; icon_row; printf '\e[?2026l'; }      # (kitty shows it all at once)
+catchup() {   # resized while a pass asks the players: drawn now, not after it (which then draws in the new place)
+  ((redraw && painted)) || return 0
+  redraw=0; fresh_view; }
 secs() { REPLY=""; [[ -n $1 ]] && printf -v REPLY '%d.%06d' $(($1 / 1000000)) $(($1 % 1000000)); }
 
 look() {   # the record to show for now: $img
@@ -333,7 +371,9 @@ while :; do
   mouse_on
   if [[ $COLORS -nt $RUN/colors-seen ]]; then touch "$RUN/colors-seen"; theme new; saved=(); redraw=1; fi      # all in the new colors
   ((fresh = redraw, redraw = 0, poke = 0))
-  if ((fresh)); then printf '\e[2J'; shown="__force__"; fit; fi
+  # resized (a view shown alone, or both again), or a theme: laid out anew, and the track drawn there at once from what
+  # this pass knew, in one go (kitty shows it all together), before it looks at the players again
+  ((fresh)) && fresh_view
   icon_row
   p=$(pick_player)
   title=""; [[ -n $p ]] && title=$(playerctl -p "$p" metadata title 2>/dev/null)
@@ -346,7 +386,7 @@ while :; do
     elif ((SECONDS - paused_since >= PAUSE_IDLE)); then title=""; fi
   fi
   if [[ -z $p || -z $title ]]; then
-    save now ""; clear_seek
+    save now ""; clear_seek; painted=0
     sc_last_view && { save empty ""; continue; }
     # idle: plain still record + friendly message + clickable list of open players
     idle=$IDLE
@@ -374,6 +414,7 @@ while :; do
     len_of "$b3"; n3=$REPLY; len_of "$b4"; n4=$REPLY
     ((n3 < n4)) && printf -v b3 '%s%*s' "$b3" $((n4 - n3)) ""
     ((n4 < n3)) && printf -v b4 '%s%*s' "$b4" $((n3 - n4)) ""
+    idle_paint() {   # (again by repaint: it all where it goes, after a resize)
     # the record stays, unless the buttons don't fit next to it
     len_of "$b3"; n=$REPLY; tw=$((n > w ? w : n)); x=$((BX + G / 2 - tw / 2)); ((x < IMG_W + GAP + 1)) && x=$((IMG_W + GAP + 1))
     if ((!BIG && x + n - 1 > cols)); then beside 0; place ""; save empty ""
@@ -386,13 +427,14 @@ while :; do
     row 3 ""; row 4 "$b3"; row 5 "$b4"
     row 6 ""; volrow ""
     barw 4
-    ctl "$IDLE_CTL" "${D}-:--  $(printf '─%.0s' $(seq 1 $bw))  -:--${R}"
+    ctl "$IDLE_CTL" "${D}-:--  $(printf '─%.0s' $(seq 1 $bw))  -:--${R}"; }
+    idle_paint; painted=2
     save last "$p"; st=""; heard=""; watch_seeks "$p"      # (Space goes on with it: panel-mouse.py, visualizer.py)
     for k in 1 2 3 4; do listen; [[ $heard == Playing ]] && break; woken && break; done
     continue
   fi
 
-  save empty ""
+  save empty ""; catchup
   heard_seeks; heard=""
   st=$(playerctl -p "$p" status 2>/dev/null)
   [[ $st == Playing ]] && rm -f "$SC_LOAD"
@@ -522,7 +564,7 @@ while :; do
   # ads can't be skipped or seeked (Spotify's are .../ad/<id> instead of .../track/<id>)
   ad=$generic
   [[ $sname == Spotify && "$url $(playerctl -p "$p" metadata mpris:trackid 2>/dev/null)" == *[/:]ad[/:]* ]] && ad=1
-  pl_name=""; pl_url=""     # Spotify: the playlist it plays from, as told by the Spicetify extension
+  catchup; pl_name=""; pl_url=""     # Spotify: the playlist it plays from, as told by the Spicetify extension
   if [[ $sname == Spotify ]] && ((!ad)); then
     { read -r pl_path; read -r pl_name; } < <(curl -fs --max-time 0.5 -H 'X-Music-Viz: 1' http://127.0.0.1:8974/playlist; echo)
     [[ -n $pl_name ]] && pl_url=https://open.spotify.com$pl_path
@@ -565,7 +607,7 @@ while :; do
       fi
       # uploader's channel/profile via the site's public oEmbed (cached per video/track)
       # uploader's channel/profile (cached per video/track; see uploader.sh)
-      lf=$CACHE/links/$(printf '%s|%s|%s' "$page" "$title" "$artist" | md5sum | cut -c1-16)
+      lf=$CACHE/links/$(printf '%s|%s|%s|2' "$page" "$title" "$artist" | md5sum | cut -c1-16)      # (2: not the page's track if another plays)
       ((generic)) && lf=/dev/null/none
       sc_track=""; sc_au=""; sc_dur=""; sc_alb=""; sc_alb_url=""; sc_art=""; res=()
       if [[ -s $lf ]]; then
@@ -691,7 +733,7 @@ while :; do
   [[ $title != "$last_title" ]] && { tick=0; last_title=$title; }
   src_line="${D}$(link "$focus_url" "${sicon}  ${sname}")${R}"
   # volume slider: the playing app's own volume, click, drag or scroll it
-  site=""; [[ $url =~ ^https?://([A-Za-z0-9.-]+) ]] && site=${BASH_REMATCH[1]}
+  catchup; site=""; [[ $url =~ ^https?://([A-Za-z0-9.-]+) ]] && site=${BASH_REMATCH[1]}
   vol_line=""; vpic=""; vol=""; muted=""; vsrc=""; read -r vol muted vsrc < <("$DIR/volume.sh" get "$p" "$site")
   # 2 = playing without sound (tab muted...): believe it once it lasts, it also happens while loading
   [[ "$p|$site" == "${vol_key-}" ]] || { vol_key="$p|$site"; quiet=0; vol_ok=$vol; }
@@ -740,19 +782,30 @@ while :; do
     hint="$(link "$help" "${D}"$'\uf05a'"  Add ${C}$need${D} + $what ${C}›")${R}"
   fi
   volrow "$vol_line" "$vpic"
-  draw_info
-  # SoundCloud doesn't report progress to the browser: use the track page's duration
-  # and count elapsed time ourselves (pauses with the player, resets per track,
-  # follows seeks made from this panel via $CACHE/seek-<player>)
+  draw_info; catchup
+  # SoundCloud doesn't report progress to the browser. The browser script (2.1) reads it off SoundCloud's player
+  # bar; without it: the track's duration, and elapsed time counted here (pauses with the player, resets per
+  # track, follows seeks made from this panel via $CACHE/seek-<player>, but not what's done in the page itself)
   now=$EPOCHREALTIME; now=${now/./}; now=${now:0:-3}            # ms
   pos_ms=0; [[ $pos =~ ^([0-9]+)([.]([0-9]+))?$ ]] && { pf=${BASH_REMATCH[3]}000; pos_ms=$((BASH_REMATCH[1] * 1000 + 10#${pf:0:3})); }
-  if [[ -z $len || $len == 0 ]] && [[ $sname == SoundCloud && -n $sc_dur ]] && ((!generic)); then
+  # (Firefox now and then passes on a length for SoundCloud, never a position that means anything: whatever
+  # it said, the page's own time comes first; without it, the count, unless Firefox is telling right now)
+  sc_ms="" sc_d=${sc_dur:-$((${len:-0} / 1000000))}
+  if [[ $sname == SoundCloud ]] && ((!generic)); then
+    read -r sc_ms sc_len sc_id < <(curl -fs --max-time 0.5 -H 'X-Music-Viz: 1' "http://127.0.0.1:8974/at?host=soundcloud.com"; echo)
+    [[ $sc_ms =~ ^[0-9]+$ && $sc_len =~ ^[1-9][0-9]*$ && $sc_id == /* ]] || sc_ms=""
+  fi
+  if [[ -n $sc_ms ]]; then
+    est_key="$title|$artist"; est_ms=$sc_ms      # (should the script stop answering, the count goes on from here)
+    rm -f "$CACHE/seek-$p"
+    len=$((sc_len * 1000)); pos=$((sc_ms / 1000)); pos_at=$now; pos_ms=$sc_ms
+  elif [[ -z $gave || $gave == 0 ]] && [[ $sname == SoundCloud ]] && ((sc_d > 0 && !generic)); then
     [[ "$title|$artist" != "$est_key" ]] && { est_key="$title|$artist"; est_ms=0; }
     [[ $st == Playing && -n $est_last ]] && est_ms=$((est_ms + now - est_last))
     if [[ -f $CACHE/seek-$p ]]; then read -r sp < "$CACHE/seek-$p"; rm -f "$CACHE/seek-$p"
       [[ $sp =~ ^[0-9]+$ ]] && est_ms=$((sp * 1000)); fi
-    ((est_ms > sc_dur * 1000)) && est_ms=$((sc_dur * 1000))
-    len=$((sc_dur * 1000000)); pos=$((est_ms / 1000)); pos_at=$now; pos_ms=$est_ms
+    ((est_ms > sc_d * 1000)) && est_ms=$((sc_d * 1000))
+    len=$((sc_d * 1000000)); pos=$((est_ms / 1000)); pos_at=$now; pos_ms=$est_ms
   elif [[ -n $pos ]]; then
     # Firefox can keep advancing Position while Paused, so ignore clock-like drift then. A real
     # seek shows up as a jump. hold_known=0: only ever seen paused, so a drifting time is bogus.
@@ -782,6 +835,7 @@ while :; do
   fi
   # transport buttons + clickable (seekable) progress bar
   O=$'\e]8;;' E=$'\e\\' X=$'\e]8;;\e\\'
+  catchup
   # what the player allows right now (MPRIS): unavailable buttons are dimmed and not clickable
   read -r _ can_prev _ can_next _ can_seek _ can_pause _ can_play <<<"$(busctl --user get-property \
     "org.mpris.MediaPlayer2.$p" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player \
@@ -798,15 +852,17 @@ while :; do
     fi
     controls="${C}$sb$(btn previous $'\uf04a' "${can_prev:-true}")   $(btn play-pause "$pp" "$ok")   $(btn next $'\uf04e' "${can_next:-true}")${R}"; }
   buttons
+  time_bar() {   # the time, progress bar and length, with the buttons under them ($1 = again: drawn again, as it was)
   if [[ -n $len && $len -gt 0 && ( -n $pos || -n $hold_key ) ]]; then
     lens=$((len / 1000000)); poss=${pos%.*}; poss=${poss:-0}
     [[ -n $pos ]] && t=$(fmt "$poss") || t="-:--"
     tl=$(fmt "$lens"); tw=$((${#t} > ${#tl} ? ${#t} : ${#tl})); printf -v t '%*s' "$tw" "$t"
     barw "$tw"
     fill=$((poss * bw / lens)); ((fill > bw)) && fill=$bw
-    if [[ ! -f $SEEKBAR/$bw.png ]]; then python3 "$DIR/make-seekbar.py" "$bw" "$SEEKBAR" 2>/dev/null; fi
+    if [[ ! -f $SEEKBAR/$bw-played.png ]]; then python3 "$DIR/make-seekbar.py" "$bw" "$SEEKBAR" 2>/dev/null; fi      # (-played: 1.5)
     if [[ -f $SEEKBAR/$bw.png ]]; then
-      seek_on=1; seek_b64=$(printf '%s' "$SEEKBAR/$bw.png" | base64 -w0); track_seek "$pos_ms"
+      seek_on=1; seek_b64=$(printf '%s' "$SEEKBAR/$bw.png" | base64 -w0); [[ ${1-} == again ]] || track_seek "$pos_ms"
+      seek_p64=""; [[ -f $SEEKBAR/$bw-played.png ]] && seek_p64=$(printf '%s' "$SEEKBAR/$bw-played.png" | base64 -w0)
     else clear_seek; fi
     bar="$M"
     for ((i = 0; i < bw; i++)); do
@@ -822,7 +878,8 @@ while :; do
     clear_seek
     barw 4
     time_row="${D}-:--  $(printf '─%.0s' $(seq 1 $bw))  -:--${R}"; ctl "$controls" "$time_row"
-  fi
+  fi; }
+  time_bar; painted=1
   for k in 1 2 3 4; do
     listen; tick=$((tick + 1)); woken && break
     [[ -n $heard ]] || heard=$(playerctl -p "$p" status 2>/dev/null)

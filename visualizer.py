@@ -570,6 +570,8 @@ def over(text):
     """Drawn where it says on the whole pane (not in cava's rows), and back to where cava was."""
     return "\x1b7\x1b[?6l" + text + "\x1b8"
 
+SETTLE = 0.1      # seconds a new size of the pane has to last before cava takes it on
+
 def cava(i):
     """Runs cava until the mouse asks for something. It draws on a terminal of its own, a row shorter than the
     pane: what it draws is passed on, which leaves the last row for the bar (and the first for the top icons, in
@@ -585,15 +587,20 @@ def cava(i):
             p = subprocess.Popen(["cava"] + (["-p", CAVA] if CAVA else []), stdin=b, stdout=b, stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError: return 1
         finally: os.close(b)
-        drawn = 0.0; since = 0.0
+        drawn = 0.0; since = 0.0; want, moved = None, 0.0
         while True:
-            got = select.select([a] + INPUTS, [], [], 0.03 if left else 0.5)[0]
+            got = select.select([a] + INPUTS, [], [], 0.03 if left or want else 0.5)[0]
             if any(k in got for k in INPUTS):
                 step = chosen(0)
                 if step: return step
-            new = os.get_terminal_size(1); top = int(state("view") == "visualizer")
-            if (new, top) != size:
-                size = (new, top); place(a, new, top)
+            # a resize starts cava over, bars from nothing. Hidden behind the player alone, it keeps its size, so it goes
+            # on when both are shown again; and it takes one only once things settle (back to both views, the view and
+            # then the layout change, one after the other: not two)
+            new = os.get_terminal_size(1); v = state("view"); top = int(v == "visualizer")
+            if v == "player" or (new, top) == size: want = None
+            elif want != (new, top): want, moved = (new, top), time.monotonic()
+            elif time.monotonic() - moved >= SETTLE:
+                size, want = want, None; place(a, new, top)
                 p.send_signal(signal.SIGWINCH); drawn = 0.0
             data = b""
             if a in got:
@@ -612,7 +619,7 @@ def cava(i):
                 cut = CUT.search(data); end = cut.start() if cut else len(data)
             else: end = 0
             data, left = data[:end], data[end:]
-            out = lower(data, top, size[0][1] - 1 - top)
+            out = lower(data, size[1], size[0][1] - 1 - size[1])      # (as cava was told: see want)
             if not left and (b"J" in data or b"?1049" in data or time.monotonic() - drawn > 1 or icons_moved() or hovered()):      # cleared, once a second, or the view changed
                 if retheme(): return 0                       # again, with the new theme's colors
                 out += over(bar(i)).encode(); drawn = time.monotonic()

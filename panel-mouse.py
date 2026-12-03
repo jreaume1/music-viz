@@ -2,12 +2,14 @@
 """Mouse input for the now-playing panel (started by nowplaying.sh).
 nowplaying.sh saves every row it draws in <rundir>/row<N> (and the volume slot in
 <rundir>/vol); the links in them say what each cell does:
-  - dragging the volume bar changes the volume live; scrolling over it, by STEP % per notch
-  - dragging or scrolling the progress bar moves the knob, and seeks once on release
+  - dragging the volume bar changes the volume live; scrolling over it, by STEP % per notch; with the mouse on it,
+    a light bar runs from the dot to the mouse, and the level a click sets is shown in place of the volume
+  - dragging or scrolling the progress bar moves the knob, and seeks once on release; with the mouse on it, a light
+    bar runs from where the song is to the mouse, and the time left of the bar says where a click goes
   - turning or scrolling the record scratches it (scratch.py); the spinback button throws it back to the start
   - with Shift, scrolling and turning the record go FAST times as far
   - any other link is opened when clicked, as kitty used to do"""
-import base64, fcntl, math, os, re, select, socket, struct, subprocess, sys, termios, threading, time, unicodedata, urllib.parse, urllib.request
+import base64, fcntl, zlib, math, os, re, select, socket, struct, subprocess, sys, termios, threading, time, unicodedata, urllib.parse, urllib.request
 import scratch
 RUN, TX = sys.argv[1], int(sys.argv[2])           # state dir, text column
 CTRL = VOL = 8     # rows of the progress bar and the volume (see geom)
@@ -28,7 +30,9 @@ SPOTIFY = os.environ.get("MUSICVIZ_SPOTIFY", os.path.join(HERE, "spotify-open.sh
 VOLBAR = os.environ.get("MUSICVIZ_VOLBAR") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "music-viz", "volbar")
 SEEKBAR = os.environ.get("MUSICVIZ_SEEKBAR") or os.path.join(os.path.dirname(VOLBAR), "seekbar")
 M, D = (f"\x1b[38;2;{os.environ.get(k) or v}m" for k, v in (("MUSICVIZ_MAIN", "255;94;241"), ("MUSICVIZ_DIM", "120;120;140")))
+RGB = [os.environ.get("MUSICVIZ_MAIN") or "255;94;241", os.environ.get("MUSICVIZ_DIM") or "120;120;140"]      # (the light bar's)
 UL = "\x1b[4m\x1b[58:2::" + (os.environ.get("MUSICVIZ_ACCENT") or "94;241;255").replace(";", ":") + "m"      # an icon under the mouse
+C = f"\x1b[38;2;{os.environ.get('MUSICVIZ_ACCENT') or '94;241;255'}m"      # where a click on the progress bar goes
 NOUL = "\x1b[24m\x1b[59m"
 NARROW = "\uf053\uf054\uf04c\uf00d"      # icons no wider than a cell (in FiraCode Nerd Font): kitty draws them in one, not two
 COLORS = os.path.join(os.path.dirname(VOLBAR), "colors")     # music-viz writes it again when a theme is picked
@@ -36,7 +40,7 @@ seen = [None]
 
 def theme():
     """Takes on the colors of a theme picked while the panel runs."""
-    global M, D, UL, VOLBAR, SEEKBAR
+    global M, D, UL, C, VOLBAR, SEEKBAR
     try:
         at = os.stat(COLORS).st_mtime_ns
         if at == seen[0]: return
@@ -45,6 +49,8 @@ def theme():
     seen[0] = at
     M, D = (f"\x1b[38;2;{new.get(k) or v}m" for k, v in (("MUSICVIZ_MAIN", "255;94;241"), ("MUSICVIZ_DIM", "120;120;140")))
     UL = "\x1b[4m\x1b[58:2::" + (new.get("MUSICVIZ_ACCENT") or "94;241;255").replace(";", ":") + "m"
+    C = f"\x1b[38;2;{new.get('MUSICVIZ_ACCENT') or '94;241;255'}m"
+    RGB[:] = [new.get("MUSICVIZ_MAIN") or "255;94;241", new.get("MUSICVIZ_DIM") or "120;120;140"]
     VOLBAR, SEEKBAR = new.get("MUSICVIZ_VOLBAR") or VOLBAR, new.get("MUSICVIZ_SEEKBAR") or SEEKBAR
 R = "\x1b[0m"
 TOKEN = re.compile(r"\x1b\]8;;(.*?)\x1b\\|\x1b\[[0-9;?]*[A-Za-z]|(.)", re.S)
@@ -116,13 +122,98 @@ def lit(text, url):
 hover = [0, ""]      # the text row and link under the mouse
 shape = [""]         # the mouse pointer: kitty's own, or the hand
 
-def point(x, y):
+def clock(s): return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"      # like fmt in nowplaying.sh
+
+HOVER_SEEK, LIGHT, PLAYED = os.path.join(RUN, "hover-seek"), 7004, 7005      # (the light bar and played part: see make-seekbar.py)
+peek = [None]        # what preview() shows: (light bar's url, its first column, pixels lit, time)
+
+def unpeek():
+    """Takes away what preview() showed: the row as nowplaying.sh drew it again."""
+    if not peek[0]: return
+    peek[0] = None
+    try: os.unlink(HOVER_SEEK)
+    except OSError: pass
+    try: text = open(os.path.join(RUN, f"row{CTRL}"), encoding="utf-8").read()
+    except (OSError, UnicodeDecodeError): text = None
+    put((f"\x1b_Ga=d,d=I,i={LIGHT},q=2\x1b\\" + (f"\x1b[{CTRL};{CX}H\x1b[K{text}" if text is not None else "")).encode())
+
+HOVER_VOL, VLIGHT = os.path.join(RUN, "hover-vol"), 7006
+vpeek = [None]       # what volume_preview() shows: (the bar's url, its first column, pixels of the light bar, level)
+
+def soft(a, b, w=90):
+    """A picture w x 20 px of the light bar from pixel a to b, on the line's rows, like make-seekbar.py's: half way from
+    the main color to the dim one."""
+    c = bytes(round(int(m) * .5 + int(d) * .5) for m, d in zip(*(x.split(";") for x in RGB))) + b"\xff"
+    rows = b"".join(b"\0" + (bytes(4 * a) + c * (b - a) + bytes(4 * (w - b)) if 9 <= y < 12 else bytes(4 * w)) for y in range(20))
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, 20, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+def unvpeek():
+    """Takes away what volume_preview() showed: the volume as nowplaying.sh drew it."""
+    if not vpeek[0]: return
+    vpeek[0] = None
+    try: os.unlink(HOVER_VOL)
+    except OSError: pass
+    try: text = open(os.path.join(RUN, "vol"), encoding="utf-8").read()
+    except (OSError, UnicodeDecodeError): text = None
+    put((f"\x1b_Ga=d,d=I,i={VLIGHT},q=2\x1b\\" + (f"\x1b[{VOL};{VX}H{text}" if text is not None else "")).encode())
+
+def volume_preview(bar):
+    """The mouse on the volume bar (from bar_at()), or off it (None): a light bar from the dot up to where a click puts
+    it (as Bar.move() works it out), and that level in place of the volume, until the mouse leaves it."""
+    if not bar or bar[0] != "vol": return unvpeek()
+    _, a, b, url = bar; n = b - a + 1; cur = param(url, "cur")
+    if not cur.isdigit(): return unvpeek()
+    to = int(param(url, "pct") or 0); dot = lambda v: round(5 + min(100, v) * 80 / 100)      # (make-volbar.py's dot)
+    lit = (dot(int(cur)) + 5, dot(to)) if n == 9 and to > int(cur) else None                 # (ahead of the dot only)
+    if vpeek[0] and not os.path.exists(HOVER_VOL): vpeek[0] = None      # nowplaying.sh laid the panel out again: all gone
+    now = (url.partition("?")[0], a, lit, to)
+    if vpeek[0] == now: return
+    new = not vpeek[0] or vpeek[0][3] != to; vpeek[0] = now
+    out = f"\x1b_Ga=d,d=I,i={VLIGHT},q=2\x1b\\"
+    if lit and lit[1] > lit[0] and os.path.exists(os.path.join(VOLBAR, "100.png")):
+        out = (f"\x1b[{VOL};{a}H\x1b_Ga=T,f=100,t=d,i={VLIGHT},p=1,c=9,r=1,C=1,z=1,q=2;"
+               f"{base64.b64encode(soft(*lit)).decode()}\x1b\\")
+    if new:
+        try:
+            with open(HOVER_VOL, "w", encoding="utf-8") as f: f.write(f"{to}%\n")
+        except OSError: pass
+        out += f"\x1b[{VOL};{b + 2}H{C}{f'{to}%':<4}{R}"
+    put(out.encode())
+
+def preview(bar, px):
+    """The mouse at pixel px on the progress bar (from bar_at()), or off it (None): a light bar from where the song is
+    up to the mouse (under the played part, which nowplaying.sh draws again over it), and the time a click there
+    goes to (as Bar.move() works it out) in place of the time left of the bar, until the mouse leaves it."""
+    if not bar or bar[0] != "seek": return unpeek()
+    _, a, b, url = bar; n = b - a + 1; total = int(param(url, "len") or 0)
+    if total <= 0: return unpeek()
+    part = max(0.0, min(1.0, (px / cellsize()[0] - (a - 1)) / n)); w = n * 10
+    if peek[0] and not os.path.exists(HOVER_SEEK): peek[0] = None      # nowplaying.sh laid the panel out again: all gone
+    at = clock(int(part * max(0, total - 1))).rjust(len(clock(total))); lit = min(w, round(part * w))
+    if peek[0] == (url.partition("?")[0], a, lit, at): return
+    new = not peek[0] or peek[0][3] != at; peek[0] = (url.partition("?")[0], a, lit, at)
+    if new:
+        try:
+            with open(HOVER_SEEK, "w", encoding="utf-8") as f: f.write(at + "\n")
+        except OSError: pass
+    pic = os.path.join(SEEKBAR, f"{n}-hover.png")
+    out = f"\x1b[{CTRL};{a - 2 - len(at)}H{C}{at}{R}" if new else ""
+    if os.path.exists(pic):
+        out += (f"\x1b[{CTRL};{a}H\x1b_Ga=T,f=100,t=f,i={LIGHT},p=1,x={w - lit},y=0,w={w},h=20,c={n},r=1,C=1,z=1,q=2;"
+                f"{base64.b64encode(pic.encode()).decode()}\x1b\\")
+    put(out.encode())
+
+def point(x, y, px=None):
     """Lights the link under the mouse in the text rows (the audio apps, the track's title, artist and album) and
-    the icons at the top, and shows the hand over whatever can be clicked (not the volume and progress bars)."""
+    the icons at the top, and shows the hand over whatever can be clicked. On the progress bar (px: the mouse's pixel
+    across), see preview(); on the volume bar, volume_preview()."""
     geom()                                        # where the text is now: it moves with the record
     link = load(y).get(x, "") if y >= 1 else ""
-    hand = "pointer" if link and not link.startswith(("musicviz://vol/", "musicviz://seek/")) else ""
+    hand = "pointer" if link else ""
     if hand != shape[0]: shape[0] = hand; put(f"\x1b]22;{hand}\x1b\\".encode())
+    volume_preview(bar_at(load(VOL), x) if y == VOL and link.startswith("musicviz://vol/") else None)
+    preview(bar_at(load(CTRL), x) if y == CTRL and px is not None and link.startswith("musicviz://seek/") else None, px)
     url = "" if y < 1 or (y >= CTRL and y != VOL) else link      # (the progress bar's row: not lit)
     if url.startswith(("musicviz://vol/", "musicviz://seek/")): url = ""
     if [y if url else 0, url] == hover: return
@@ -191,6 +282,9 @@ class Bar:
         threading.Thread(target=self.work, daemon=True).start()
     def hold(self, bar):
         _, self.a, self.b, self.url = bar; self.val = None; self.unmuted = False
+        if self.kind == "seek":                           # (the knob shows where it goes now: no light bar, and the
+            unpeek(); put(f"\x1b_Ga=d,d=I,i={PLAYED},q=2\x1b\\".encode())      # played part only as drawn here)
+        else: unvpeek()
         with self.cond:
             self.held = self.flagged = True; open(self.flag, "w").close()
     def release(self):
@@ -226,8 +320,7 @@ class Bar:
     def position(self, sec, total):
         """Draws the progress bar at sec seconds, to the pixel if nowplaying.sh made the pictures."""
         n = self.b - self.a + 1; part = max(0.0, min(1.0, sec / total)) if total else 0.0; s = int(sec)
-        f = lambda s: f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"      # like fmt in nowplaying.sh
-        t = f(total); e = f(s).rjust(len(t))                 # time left of the bar, length right of it
+        t = clock(total); e = clock(s).rjust(len(t))         # time left of the bar, length right of it
         tail = f"  {D}{t}{R}\x1b[K\x1b[{CTRL};{self.a - 2 - len(e)}H{D}{e}{R}"; pic = os.path.join(SEEKBAR, f"{n}-knob.png")
         if not os.path.exists(pic): return self.draw(min(n - 1, int(part * n)), tail)
         w = n * 10; x = w - min(w - 5, max(5, round(part * w)))      # the knob stays whole at both ends
@@ -427,7 +520,7 @@ def main():
                     continue
                 if b & 256: point(0, 0); continue          # mouse left the window
                 if b & 32 and b & 3 == 3:                  # moved, no button held
-                    if not drag and not turning: point(x, y)
+                    if not drag and not turning: point(x, y, px)
                     continue
                 if b & 128 or b & 3: continue              # side, middle and right buttons
                 if turning:
@@ -454,11 +547,11 @@ def main():
             buf = buf[last:][-64:]
     finally:
         try:
-            os.write(tty, b"\x1b]22;\x1b\\\x1b[?1003l\x1b[?1002l\x1b[?1016l")
+            os.write(tty, b"\x1b]22;\x1b\\\x1b_Ga=d,d=I,i=7004,q=2\x1b\\\x1b_Ga=d,d=I,i=7006,q=2\x1b\\\x1b[?1003l\x1b[?1002l\x1b[?1016l")
             termios.tcsetattr(tty, termios.TCSANOW, old)
         except (OSError, termios.error): pass      # terminal already closed
         record.deck.release(); record.deck.stop()
-        for k in ("drag-vol", "drag-seek", "drag-rec", "hover"):
+        for k in ("drag-vol", "drag-seek", "drag-rec", "hover", "hover-seek", "hover-vol"):
             try: os.unlink(os.path.join(RUN, k))
             except OSError: pass
 

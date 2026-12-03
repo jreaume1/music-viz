@@ -8,10 +8,10 @@
   /ad?ch=sc     -> "1" while the userscript reports an ad is playing
   Volume of web pages (userscript music-viz.user.js):
   /page?id=&host=&top=&vol=&muted=&playing=&t=&d=&v=  a page reports in; the reply is "vol:NN" if it should change
-                (t, d, v: YouTube's position and length in ms and the video's id, if it knows them)
+                (t, d, v: the position and length in ms, and YouTube's video id or SoundCloud's track path, if it knows them)
   /want?id=     -> like the reply of /page, but waits for a change (pages pass w=0 to /page then)
   /vol?host=    -> "<percent> <muted>" of the page on that host: the playing one, else the last to play
-  /at?host=     -> "<position> <length> <video id>" of that page, in ms. Needs an X-Music-Viz header, like /setvol
+  /at?host=     -> "<position> <length> <video id or SoundCloud track path>" of that page, in ms. Needs an X-Music-Viz header, like /setvol
   /playing      -> address of the page that's playing, and its browser. Needs the header too
   /setvol?host=&pct=  asks that page to change its volume. Needs an X-Music-Viz header: other
                 websites can't send one here, so only the panel can change the volume
@@ -32,7 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OK = {"": re.compile(r'^/((track|album|artist|playlist)/[A-Za-z0-9]{10,40}|collection/tracks)$'),
       "sc": re.compile(r'^(track|artist|go:/(?!/)[A-Za-z0-9_./:-]{1,200})$')}        # not //: that would be another site
 ID, HOST, PCT = re.compile(r'[a-z0-9]{1,20}'), re.compile(r'[A-Za-z0-9.-]{1,100}'), re.compile(r'100|[0-9]{1,2}')
-MS, VIDEO = re.compile(r'[0-9]{1,9}'), re.compile(r'[A-Za-z0-9_-]{11}')
+MS, VIDEO = re.compile(r'[0-9]{1,9}'), re.compile(r'[A-Za-z0-9_-]{11}|/[A-Za-z0-9_-]{1,100}/[A-Za-z0-9_-]{1,200}')      # YouTube's video id; SoundCloud's track path
 FROM = re.compile(r'/[A-Za-z0-9_-]{1,80}/sets/[A-Za-z0-9_-]{1,120}(/s-[A-Za-z0-9]{1,40})?|/discover/sets/[A-Za-z0-9_:.-]{1,120}|[A-Za-z0-9_-]{2,64}')
 PLAYLIST = re.compile(r'/(playlist/[A-Za-z0-9]{10,40}|collection/tracks)')
 SPOTIFY = 'https://xpui.app.spotify.com'        # browsers set Origin themselves: no website can pretend to be it
