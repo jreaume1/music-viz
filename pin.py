@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Pins the panel with a KWin window rule, and pops it out (KDE Plasma only).
-  pin.py pin <corner> <width> <height>  |  pin.py unpin
+  pin.py pin <corner or center> <width> <height>  |  pin.py unpin
   pin.py toggle   pops the panel out, or puts it back:
                     pinned: the rule lets go of it, to move it around above everything; then it's pinned again
                     not pinned: an ordinary window, which is only kept above the others (no rule needed)
   pin.py under    lets other windows over the panel while it's popped out; pin.py over ends that
   pin.py home     puts it back if it's popped out (whenever the panel starts or ends)
 Written for Plasma 6.8 with one screen at 100% scale. Unknown: older Plasma versions, scaled
-displays and multiple monitors (see Compatibility in the README)."""
+displays and multiple monitors (see Compatibility in the README). On macOS, mac/pin.py does this."""
 import json, os, re, shutil, subprocess, sys, tempfile, time
-CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
+CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right", "center")
 NAME = "music-viz"                                  # our group in kwinrulesrc
 WINDOW = "pinned-music"                           # its window class
 POPPED = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "music-viz-panel", "popped")     # for the panel's icon
@@ -123,6 +123,9 @@ def layer(groups, g, under):
     elif out(g): change(groups, g, {"above": "false" if under else "true", "layer": "normal" if under else "popup", "layerrule": "2"})
 
 def main(args):
+    if sys.platform == "darwin":
+        here = os.path.dirname(os.path.abspath(__file__))
+        os.execv(sys.executable, [sys.executable, "-I", os.path.join(here, "mac", "pin.py"), *args])
     if "KDE" not in os.environ.get("XDG_CURRENT_DESKTOP", ""): die("--pin, --unpin and --pop need KDE Plasma")
     groups = load(); ours = next((g for g in groups if g[0] == f"[{NAME}]"), None)
     if args[0] in ("under", "over"): return layer(groups, ours, args[0] == "under")
@@ -131,8 +134,9 @@ def main(args):
         if not ours: die("not pinned")
     else:
         corner = args[1]
-        if corner not in CORNERS: die("choose a corner: " + ", ".join(CORNERS))
+        if corner not in CORNERS: die("choose a place: " + ", ".join(CORNERS))
         x, y, sw, sh = screen(); w, h = min(int(args[2]), sw), min(int(args[3]), sh)
+        if corner == "center": x += (sw - w) // 2; y += (sh - h) // 2
         if "right" in corner: x += sw - w
         if "bottom" in corner: y += sh - h
     groups = [g for g in groups if g[0] != f"[{NAME}]"]

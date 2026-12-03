@@ -107,7 +107,7 @@ You need [Homebrew](https://brew.sh), which also installs Apple's command line t
 
 4. For your own [settings](#customize), copy `config.example` from that folder to `~/.config/music-viz/config`.
 
-Spotify and Music can do everything, including the volume. Other apps show up one at a time, as in macOS's own Now Playing. [YouTube and SoundCloud](#soundcloud-and-youtube) need the browser scripts for their volume. Pinning and popping out are for KDE Plasma only.
+Spotify and Music can do everything, including the volume. Other apps show up one at a time, as in macOS's own Now Playing. [YouTube and SoundCloud](#soundcloud-and-youtube) need the browser scripts for their volume. You can [pin it](#pin-it-to-your-desktop) to a corner or the middle of your desktop.
 
 To update, run `git pull` and `mac/install.sh` in that folder. If something doesn't work, play a song, run `music-viz --check` and [open an issue](https://github.com/jreaume1/music-viz/issues) with what it prints. Look through it first: it shows what's playing, and its paths can have your user name in them.
 
@@ -220,10 +220,10 @@ If the window is too short for the full layout, the record shrinks and the lowes
 
 ## Pin it to your desktop
 
-The panel opens as a normal window. On Plasma, you can pin it to a corner of your primary screen:
+The panel opens as a normal window. On Plasma and macOS, you can pin it to a corner or the middle of your primary screen:
 
 ```sh
-music-viz --pin bottom-right    # or bottom-left, top-left, top-right
+music-viz --pin bottom-right    # or bottom-left, top-left, top-right, center
 music-viz --unpin               # a running panel becomes a normal window again
 ```
 
@@ -234,11 +234,13 @@ A pinned panel stays below other windows, shows on every desktop, and has no tit
 - **Want another position?** Edit the rule in **System Settings > Window Management > Window Rules**.
 - **Need your old rules?** They're saved in `~/.config/kwinrulesrc.bak-music-viz`, as they were before the latest change.
 
+**On macOS,** the pinned panel is a kitty panel on the desktop: below other windows, without a titlebar, inside the menu bar and the Dock. The place is kept in `~/.config/music-viz/pin`, and the panel starts there every time. `--pin` and `--unpin` restart a running panel, and it uses the size in your config whenever it starts. It takes the keyboard focus for a moment when it starts, then gives it back to the app you were in. To close it, use the cross at its top right.
+
 On other desktops, use your window manager's own rules with the window class or app ID `pinned-music` (the title is Needle Drop).
 
 ### Pop it out
 
-On Plasma, the icon at the top right of the panel keeps it in view. It works whether or not the panel is pinned:
+On Plasma, the icon at the top right of the panel keeps it in view. It works whether or not the panel is pinned. On macOS, it's there while the panel is pinned, and moves it to the middle of the screen above other windows, at the same size. Click it again to put it back.
 
 | Panel | Click the icon | Click it again |
 |---|---|---|
@@ -258,7 +260,7 @@ On Plasma, the icon at the top right of the panel keeps it in view. It works whe
 | Volume bar | Change the volume | 1% | 5% |
 | Title, artist, album, playlist, source | Click to open the page or jump to the playing app | | |
 | Previous, play/pause, next | Click to control playback | | |
-| Icon at the top right (Plasma) | Click to [pop the panel out](#pop-it-out) or put it back | | |
+| Icon at the top right (Plasma, pinned on macOS) | Click to [pop the panel out](#pop-it-out) or put it back | | |
 | Cross at the top right (while pinned) | Click to close the panel | | |
 | Visualizer | Left click for the one before, right click for the next one | The next one or the one before (not on macOS) | |
 | Arrows and menu button under the visualizer | Click to cycle or open the menu | | |
@@ -390,7 +392,7 @@ The relay for the add-ons only accepts connections from your own computer (`127.
 | `spotify-nav-server.py` | Relay between the panel and the add-ons |
 | `*.user.js`, `musicviz-nav.js` | Browser scripts and Spicetify extension |
 | `cava-loop.sh`, `cava.conf`, `visualizer.py` | Visualizers |
-| `pin.py` | `--pin`, `--unpin` and popping out |
+| `pin.py`, `mac/pin.py` | `--pin`, `--unpin` and popping out (Plasma, macOS) |
 | `config.example` | Settings and their defaults |
 
 ## License

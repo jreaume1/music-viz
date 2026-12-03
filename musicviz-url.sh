@@ -69,7 +69,8 @@ case $action in
   pop)    # top right icons: close the panel; pop it out / put it back
     if [[ $player == close ]]; then
       pid=$(cat "$run/kitty" 2>/dev/null)
-      [[ $pid =~ ^[0-9]+$ && $(ps -o comm= -p "$pid") == kitty ]] && kill "$pid"
+      comm=$(ps -o comm= -p "$pid"); comm=${comm##*/}      # (macOS: its whole path, kitty-quick-access for a panel)
+      [[ $pid =~ ^[0-9]+$ && $comm == kitty* ]] && kill "$pid"
       exit
     fi
     exec python3 -I "$D/pin.py" toggle ;;
