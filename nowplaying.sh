@@ -82,20 +82,20 @@ row() {   # print a text row beside the record, centered (but the icon in row 1)
   local n=$1 s=$2
   if ((n > 1)); then n=$((TR + n - 2)); ((n < CTRL)) || return; mid "$s" $TC $TX; s=$REPLY; fi
   save "row$n" "$s"; lit "$s"; printf '\e[%d;%dH\e[K%s' "$n" "$TX" "$REPLY"; }
-NOUL=$'\e[24m\e[59m' ICON='^( ?)([^ ])( ?)$'
+NOUL=$'\e[24m\e[59m'
 NARROW=$''      # icons no wider than a cell (in FiraCode Nerd Font): kitty draws them in one, not two
 lit() {   # $1 with the link under the mouse underlined and in the main color, as panel-mouse.py's lit() draws it
   # (an icon, one character with a space after it in the link or right after it, keeps its color: it's underlined in
   # the accent color, with that space as kitty draws it over both cells, unless it fits in one)
-  local h="" open pre rest back=$'\e[39m' end=$'\e]8;;\e\\' in after g
+  local h="" open pre rest back=$'\e[39m' end=$'\e]8;;\e\\' in after g s1="" s3=""
   REPLY=$1; [[ -s $RUN/hover ]] || return 0; read -r h < "$RUN/hover"; [[ -n $h ]] || return 0
   open=$'\e]8;;'$h$'\e\\'; [[ $1 == *"$open"*"$end"* ]] || return 0
   pre=${1%%"$open"*}; rest=${1#*"$open"}; in=${rest%%"$end"*}; after=${rest#*"$end"}
-  if [[ $in =~ $ICON ]] && [[ -n ${BASH_REMATCH[3]} || $after == " "* ]]; then
-    g=${BASH_REMATCH[2]}
-    if [[ -n ${BASH_REMATCH[3]} ]]; then
+  g=$in; [[ $g == " "* ]] && { s1=" "; g=${g:1}; }; [[ $g == *" " ]] && { s3=" "; g=${g%" "}; }      # (no regex: macOS's
+  if ((${#g} == 1)) && [[ $g != " " && ( -n $s3 || $after == " "* ) ]]; then                       # isn't sure of icons)
+    if [[ -n $s3 ]]; then
       if [[ $NARROW == *"$g"* ]]; then g=$UL$g$NOUL" "; else g=$UL$g" "$NOUL; fi
-      REPLY=$pre$open${BASH_REMATCH[1]}$g$end$after
+      REPLY=$pre$open$s1$g$end$after
     elif [[ $NARROW == *"$g"* ]]; then REPLY=$pre$open$UL$g$NOUL$end$after
     else REPLY=$pre$open$UL$g$end" "$NOUL${after:1}; fi
     return 0
