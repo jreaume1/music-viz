@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         music-viz: SoundCloud in-tab navigation
 // @namespace    music-viz.local
-// @version      1.1
+// @version      1.2
 // @description  Lets the pinned music panel open the playing track / artist / album page in this tab without stopping playback, and tells it when an ad is playing.
 // @match        https://soundcloud.com/*
 // @grant        GM_xmlhttpRequest
@@ -15,11 +15,11 @@
     track:  () => $('.playbackSoundBadge__titleLink'),
     artist: () => $('.playbackSoundBadge__lightLink'),
   };
-  // SoundCloud shows an "Ad 1 of 2" style label while audio ads play
+  // while audio ads play, SoundCloud marks its player's badge (is-adPlaying) and shows "Ad 1 of 2", in pieces
   const adPlayingSimple = () => {
-    const it = document.evaluate("//*[starts-with(normalize-space(text()),'Ad ') and contains(text(),' of ')]",
-      document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null);
-    return !!it.singleNodeValue;
+    if ($('.playbackSoundBadge.is-adPlaying')) return true;
+    const c = $('.playControls');
+    return !!c && /(^|\n)\s*Ad\s+\d+\s+of\s+\d+/.test(c.innerText || '');
   };
   // In-app navigation to any soundcloud.com path: a real link click, routed by SoundCloud itself
   function go(path) {

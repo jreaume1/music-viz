@@ -2,6 +2,8 @@
 
 **A now-playing panel for your Linux desktop.** Your album art spins on a vinyl record, the track info and controls are clickable, and a visualizer moves along underneath: [cava](https://github.com/karlstav/cava), or one of 16 others. It all runs inside a [kitty](https://sw.kovidgoyal.net/kitty/) terminal window called **Needle Drop**.
 
+This is the Linux version, on `main`. The Mac version is on the [`macos`](https://github.com/jreaume1/music-viz/tree/macos) branch.
+
 ![The panel with nothing playing](screenshots/idle.png)
 
 ## What it does
@@ -15,7 +17,7 @@
 - **Takes you there:** click the title, artist, album or source to open its page or jump to the app that's playing.
 - **Shows the playlist** you're playing from on Spotify, SoundCloud or YouTube, with a link to it. See [Playlists](#playlists).
 - **Remembers what played last.** Pausing keeps that app on the panel for 15 seconds, even if other players are paused too. Then it shows "Nothing playing".
-- **Pops out** on KDE Plasma, so you can keep it above your other windows. See [Pop it out](#pop-it-out).
+- **Pins to your desktop** below your windows on KDE Plasma, and pops out to stay above them. See [Pin it to your desktop](#pin-it-to-your-desktop).
 - **Reads local files,** including their tags and embedded covers.
 - **Stays useful when nothing is playing,** with an empty record and buttons for Spotify, SoundCloud, YouTube, Elisa and Firefox. The first three switch to a tab that's already open, if they can. See [Switching to open tabs](#switching-to-open-tabs).
 - **Recognizes ads** where it can, and dims skip and seek while they play.
@@ -54,6 +56,7 @@ It was developed on one computer:
 - **Older Plasma versions.** `--pin` tries to handle their window-rule format, but that hasn't been tested. Popping out needs Plasma 6.
 - **Scaled displays** (anything other than 100%). `--pin` may choose the wrong position or size.
 - **Multiple monitors.** `--pin` uses the primary screen, and there's no option to choose another.
+- **`--pin center` on Plasma.** It was made and used on macOS; on Plasma it hasn't been run yet.
 - **Other desktops,** such as GNOME, Hyprland and Sway.
 - **Clicking a playlist line.** Spotify, SoundCloud and YouTube playlists have all been detected while playing, but the links haven't been clicked.
 - **Switching to open tabs** with the browser script or Plasma Integration. Both have only been checked with simulated tabs. Switching through the browser itself has been run once, with YouTube in Firefox.
@@ -82,6 +85,30 @@ Now play something and run `music-viz`, or open **Music Viz** from your app menu
 
 That's all you need. The two add-ons below are optional.
 
+### Update
+
+```sh
+cd music-viz
+git pull
+makepkg -si
+```
+
+Then restart the panel, and reinstall the [browser scripts](#soundcloud-and-youtube) if they changed.
+
+### Uninstall
+
+```sh
+music-viz --unpin      # if you pinned it: removes its window rule
+sudo pacman -R music-viz-git
+rm -rf ~/.cache/music-viz ~/.config/music-viz
+```
+
+## Players
+
+- **MPRIS players,** such as Spotify, Elisa, VLC and browsers: everything, including the volume.
+- **YouTube and SoundCloud:** install the [browser scripts](#soundcloud-and-youtube) for their volume, playlists, links, ads and tabs.
+- **Local files:** their tags and embedded covers are read.
+
 ## Optional add-ons
 
 ### SoundCloud and YouTube
@@ -95,7 +122,7 @@ These browser scripts let the panel control the volume on YouTube, YouTube Music
    - [SoundCloud links and ad detection](http://127.0.0.1:8974/soundcloud-nav.user.js)
 4. Reload any open YouTube and SoundCloud tabs. If Violentmonkey asks to allow requests to `127.0.0.1`, allow them.
 
-After updating music-viz, restart it, then open the links again, confirm the reinstall and reload the tabs.
+To see which version you have, open the script in Violentmonkey and look at its `@version` line. After updating music-viz, restart it, then open the links again, confirm the reinstall and reload the tabs. SoundCloud links and ad detection 1.2 recognizes SoundCloud's ads more reliably.
 
 ### Spotify
 
@@ -189,11 +216,11 @@ If the window is too short for the full layout, the record shrinks and the lowes
 
 ## Pin it to your desktop
 
-The panel opens as a normal window. On Plasma, you can pin it to a corner of your primary screen:
+The panel opens as a normal window. On Plasma, you can pin it to a corner or the middle of your primary screen:
 
 ```sh
-music-viz --pin bottom-right    # or bottom-left, top-left, top-right
-music-viz --unpin               # a running panel becomes a normal window again
+music-viz --pin center    # or top-left, top-right, bottom-left, bottom-right
+music-viz --unpin         # a running panel becomes a normal window again
 ```
 
 A pinned panel stays below other windows, shows on every desktop, and has no titlebar or taskbar entry. It doesn't take the keyboard focus when it starts, only when you click it.
@@ -329,9 +356,17 @@ These were taken at 1008x490 with the default colors and an opaque background. S
 | Boxes instead of icons | Install a Nerd Font, such as `ttf-firacode-nerd` |
 | The visualizer is flat | Check that sound is playing on your default output |
 | Clicking doesn't raise the app | This needs KDE Plasma and `qt6-tools` |
+| The SoundCloud or YouTube volume, playlists or ads don't work | Check the browser script's version and reload the tab |
+| The links for the browser scripts don't open | Start `music-viz` first: it serves them |
 | A visualizer drops back to cava | Look in `~/.cache/music-viz/visualizer.log` |
 | Clicking does nothing | Look in `~/.cache/music-viz/click.log` and `mouse.log` |
 | Spotify links open the browser | Check that the Spicetify extension is applied and `music-viz` is running |
+
+### Reporting a problem
+
+Please [open an issue](https://github.com/jreaume1/music-viz/issues) with your distribution, desktop and session (Wayland or X11), and the versions of kitty, cava and playerctl. Say which player was playing, and include what `playerctl -l` and `playerctl -p <player> metadata` print for it.
+
+For a problem with the window itself, the last lines of `mouse.log`, `click.log` and `visualizer.log` in `~/.cache/music-viz` help too. Look through them first: they show what's playing, and their paths can have your user name in them.
 
 ## Privacy
 

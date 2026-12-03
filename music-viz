@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts the music panel: local relay (if not already running) + kitty with now-playing and cava.
 #   music-viz                  start the panel
-#   music-viz --pin <corner>   KDE Plasma: pin it to top-left, top-right, bottom-left or bottom-right
+#   music-viz --pin <place>    KDE Plasma: pin it to top-left, top-right, bottom-left, bottom-right or center
 #   music-viz --unpin          remove that window rule
 #   music-viz --pop            KDE Plasma: pop the running panel out, or put it back
 share=/usr/share/music-viz
