@@ -130,7 +130,11 @@ widest() {   # width of the longest of these lines, with their icons
   local s; REPLY=0; for s; do ((${#s} + 3 > REPLY)) && REPLY=$((${#s} + 3)); done; }
 icon_row() {   # top right: hide / show the visualizer, pop out / put back (pin.py), settings (settings.sh), close while pinned
   local i=() c=$D
-  if [[ -n ${KITTY_LISTEN_ON-} ]]; then [[ -s $RUN/view ]] && c=$C; i+=("$c$(link musicviz://view/player $'\uf080')$D"); fi
+  if [[ -n ${KITTY_LISTEN_ON-} ]]; then
+    # the player alone: the visualizer's own "only this" button is hidden with it, so it's here too
+    [[ $(cat "$RUN/view" 2>/dev/null) == player ]] && i+=("$(link musicviz://view/visualizer $'\uf065')")
+    [[ -s $RUN/view ]] && c=$C; i+=("$c$(link musicviz://view/player $'\uf080')$D")
+  fi
   if [[ -n ${MUSICVIZ_POP-} ]]; then
     if [[ -e $RUN/popped ]]; then i+=("$(link musicviz://pop/toggle $'\uf08d')")
     else i+=("$(link musicviz://pop/toggle $'\uf08e')"); fi
