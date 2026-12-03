@@ -647,6 +647,8 @@ while :; do
     [[ $muted == 1 ]] && vtxt=mute || vtxt="$vol%"
     # icon 1 + gap 1 + bar 9 + gap 1 + text 4 = 16 cells, centred under the record
     vol_line="${D}"$'\uf028'" ${vbar}${R} ${D}${vtxt}${R}"
+  else      # no volume to change (a browser without the page script): full, greyed out like the buttons, no links
+    vol_line="${OFF}"$'\uf028'" \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u25cf 100%${R}"
   fi
   volrow "$vol_line" "$vpic"
   draw_info
