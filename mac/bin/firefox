@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-# firefox [--new-tab <page>] on macOS: a page goes to the default browser.
-[[ $1 == --new-tab ]] && exec open "$2"
-open -b org.mozilla.firefox 2>/dev/null || exec open -b com.apple.Safari

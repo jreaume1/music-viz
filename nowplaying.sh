@@ -2,6 +2,9 @@
 # Now-playing panel: spinning vinyl (album art label) + track info.
 # Works with any MPRIS player: Spotify, browsers (SoundCloud/YouTube), VLC...
 DIR=$(dirname "$(readlink -f "$0")"); shopt -s extglob
+# the browser for the "Nothing playing" button: yours (browser.py), with its name, icon and player name
+IFS=$'\t' read -r _ BNAME BICON BPLAYER < <(python3 -I "$DIR/browser.py" which 2>/dev/null)
+BNAME=${BNAME:-Browser} BICON=${BICON:-$'\uf0ac'} BPLAYER=${BPLAYER%%.*}
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz; mkdir -p "$CACHE"
 B=$'\e[1m'; R=$'\e[0m'
 own=Elisa; [[ $OSTYPE == darwin* ]] && own=Music      # the button for music of your own
@@ -303,12 +306,14 @@ while :; do
     fi
     lb() { printf '\e]8;;musicviz://launch/%s\e\\%s\e]8;;\e\\' "$1" "$2"; }   # launch buttons
     gap="    "
-    # bottom row: Elisa under Spotify, Firefox under SoundCloud (padded to their 9 / 12 cells),
+    # bottom row: Elisa under Spotify, your browser under SoundCloud (padded to their 9 / 12 cells),
     # then any other open player
-    apps="$(lb elisa $'\uf001'" $own")  ${gap}$(lb firefox $'\uf269'" Firefox")   "
+    printf -v bpad '%*s' $((12 - ${#BNAME} - 2 > 0 ? 12 - ${#BNAME} - 2 : 0)) ""
+    apps="$(lb elisa $'\uf001'" $own")  ${gap}$(lb browser "$BICON $BNAME")$bpad"
     for q in $(playerctl -l 2>/dev/null); do
       n=${q%%.*}; [[ " $seen " == *" $n "* ]] && continue; seen+=" $n"
-      case $n in spotify|firefox|"${own,,}") continue ;;      # these already have a button
+      [[ $n == "$BPLAYER" ]] && continue                 # the browser's button already is one
+      case $n in spotify|"${own,,}") continue ;;        # these already have a button
                  chromium) ic=$'\uf268' nm=Chromium ;; *) ic=$'\uf001' nm=$n ;; esac
       apps+=$gap$(link "musicviz://focus/$q" "$ic $nm")
     done; seen=""

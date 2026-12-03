@@ -19,7 +19,7 @@ This is the `macos` branch. The Linux version is on [`main`](https://github.com/
 - **Shows the playlist** you're playing from on Spotify, SoundCloud or YouTube, with a link to it. See [Playlists](#playlists).
 - **Remembers what played last.** Pausing keeps that app on the panel for 15 seconds, even if other players are paused too. Then it shows "Nothing playing".
 - **Pins to your desktop** below your windows, and pops out into an ordinary window. See [Pin it to your desktop](#pin-it-to-your-desktop).
-- **Stays useful when nothing is playing,** with an empty record and buttons for Spotify, SoundCloud, YouTube, Music and your browser.
+- **Stays useful when nothing is playing,** with an empty record and buttons for Spotify, SoundCloud, YouTube, Music and your browser (your default one, or the one in your [config](#customize)).
 - **Recognizes ads** where it can, and dims skip and seek while they play.
 
 ## Screenshots
@@ -187,6 +187,7 @@ cp config.example ~/.config/music-viz/config
 |---|---|---|
 | `width`, `height` | `1008`, `490` | Window size in pixels |
 | `theme` | `default` | The colors, see [Themes](#themes) |
+| `browser` | `auto` | The browser that the browser, SoundCloud and YouTube buttons open: `auto` is your default browser, or `safari`, `firefox`, `chrome`, `chromium`, `brave`, `edge`, `vivaldi`, `opera`, `arc` or `librewolf` |
 | `font`, `font_size` | `FiraCode Nerd Font`, `12` | Text |
 | `opacity` | `0.6` | Background opacity, from 0 to 1 |
 | `background`, `foreground` | `#202020`, `#dddddd` | Background color, plain text |
