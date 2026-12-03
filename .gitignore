@@ -1,6 +1,2 @@
-/music-viz-src/
-/pkg/
-/src/
-*.pkg.tar*
 __pycache__/
 /mac/build/

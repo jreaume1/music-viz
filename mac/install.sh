@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs what the panel needs on macOS, and the music-viz command. Run it again after an update. See MACOS.md.
+# Installs what the panel needs on macOS, and the music-viz command. Run it again after an update. See README.md.
 [ "$(uname)" = Darwin ] || { echo "This is for macOS." >&2; exit 1; }
 mac=$(cd "$(dirname "$0")" && pwd -P) || exit 1
 case $mac in *[!A-Za-z0-9._/+-]*) echo "Please move this folder: its path has spaces or special characters ($mac)" >&2; exit 1 ;; esac
