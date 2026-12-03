@@ -1,0 +1,10 @@
+# Paper: a light theme, ink colors on cream
+background = #f4f1ea
+foreground = #2b2a27
+opacity = 0.92
+main_color = #c2185b
+accent_color = #00796b
+dim_color = #6f6a5f
+off_color = #cfc9bc
+bar_colors = #00796b #00897b #5e35b1 #8e24aa #c2185b #e65100
+label_colors = #5e35b1 #00796b

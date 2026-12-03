@@ -5,16 +5,31 @@
 width = 1008
 height = 490
 
-# Terminal look
+# Theme: default, nord, dracula, gruvbox, catppuccin, tokyo-night, sunset, phosphor, amber, paper,
+# or one of yours in ~/.config/music-viz/themes/<name>.theme. See them all with: music-viz --themes
+# A theme picked with the paintbrush under the visualizer wins over this, until you edit this file again.
+theme = default
+
+# Font
 font = FiraCode Nerd Font
 font_size = 12
-opacity = 0.6
-background = #202020
 
-# Panel colors: title and bars, artist and buttons, dim text
-main_color = #ff5ef1
-accent_color = #5ef1ff
-dim_color = #78788c
+# Everything below comes from the theme. Uncomment a line to change just that color.
+# The values shown are the default theme's.
+
+# Background color, and its opacity from 0 to 1; plain text
+#background = #202020
+#opacity = 0.6
+#foreground = #dddddd
+
+# Panel colors: title and bars, artist and buttons, dim text, buttons you can't use right now
+#main_color = #ff5ef1
+#accent_color = #5ef1ff
+#dim_color = #78788c
+#off_color = #464654
 
 # Visualizer colors, bottom to top: exactly six, separated by spaces
-bar_colors = #5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a
+#bar_colors = #5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a
+
+# The record's label when there's no cover art: a gradient of two colors, top to bottom
+#label_colors = #bd5eff #5ef1ff

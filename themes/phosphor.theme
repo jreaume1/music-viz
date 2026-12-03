@@ -1,0 +1,9 @@
+# Phosphor: green monochrome CRT
+background = #050a05
+foreground = #a6ffb8
+main_color = #33ff66
+accent_color = #a6ffb8
+dim_color = #2f8a4c
+off_color = #173d22
+bar_colors = #0f5c24 #1a8a36 #22b347 #33ff66 #7dff9b #c6ffd4
+label_colors = #0f5c24 #33ff66
