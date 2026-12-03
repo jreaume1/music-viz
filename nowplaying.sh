@@ -210,7 +210,8 @@ keep_pos() {   # $1 = length the browser gave; changes pos (read at $pos_at) if 
   printf -v pos '%d.%03d' $((kp_ms / 1000)) $((kp_ms % 1000)); }
 pick_player() {   # the one playing, else always the one that played last (if it's still open)
   local p s paused="" last=""
-  for p in $(playerctl -l 2>/dev/null); do
+  # Plasma Browser Integration copies what a browser plays: the browser itself first (it has the volume, its name)
+  for p in $(playerctl -l 2>/dev/null | grep -vx plasma-browser-integration) $(playerctl -l 2>/dev/null | grep -x plasma-browser-integration); do
     s=$(playerctl -p "$p" status 2>/dev/null)
     [[ $s == Playing ]] && { echo "$p"; return; }
     [[ $p == "$last_p" ]] && last=$p
@@ -317,6 +318,7 @@ while :; do
       n=${q%%.*}; [[ " $seen " == *" $n "* ]] && continue; seen+=" $n"
       [[ $n == "$BPLAYER" ]] && continue                 # the browser's button already is one
       case $n in spotify|elisa) continue ;;              # these already have a button
+                 plasma-browser-integration) continue ;; # (a copy of what a browser plays: that browser is listed)
                  chromium) ic=$'\uf268' nm=Chromium ;; *) ic=$'\uf001' nm=$n ;; esac
       apps+=$gap$(link "musicviz://focus/$q" "$ic $nm")
     done; seen=""
