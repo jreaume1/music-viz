@@ -21,10 +21,10 @@ DEFAULTS = {"width": "1008", "height": "490", "theme": "default", "font": "FiraC
             "opacity": "0.6", "browser": "default", "hints": "on", "background": "#202020", "foreground": "#dddddd",
             "main_color": "#ff5ef1", "accent_color": "#5ef1ff", "dim_color": "#78788c", "off_color": "#626271",
             "bar_colors": "#5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a", "label_colors": "#bd5eff #5ef1ff",
-            "hint_color": "#bd5eff", "sources": "spotify soundcloud youtube elisa browser", "brand_colors": "on"}
+            "hint_color": "#bd5eff", "album_color": "#5ea1ff", "playlist_color": "#8a6bff", "sources": "spotify soundcloud youtube elisa browser", "brand_colors": "on"}
 if MAC: DEFAULTS["sources"] = "spotify soundcloud youtube music browser"      # (as sources.py)
 LOOK = ("background", "foreground", "main_color", "accent_color", "dim_color", "off_color", "bar_colors", "label_colors",
-        "hint_color")
+        "hint_color", "album_color", "playlist_color")
 
 # group, key, label, kind, explanation (shown under the form, and written above the setting in the config)
 FIELDS = [
@@ -65,7 +65,9 @@ FIELDS = [
     ("Colors", "main_color", "Titles and bars", "color",
      "The song's title, the progress and volume bars, and links under the mouse."),
     ("Colors", "accent_color", "Artist and buttons", "color", "The artist's name and the buttons you can use."),
-    ("Colors", "dim_color", "Dim text", "color", "The album, the source and other less important text."),
+    ("Colors", "album_color", "Album", "color", "The album line under the track: its icon and its name."),
+    ("Colors", "playlist_color", "Playlist", "color", "The playlist line, when a song plays from one: its icon and its name."),
+    ("Colors", "dim_color", "Dim text", "color", "The times beside the progress bar and other less important text."),
     ("Colors", "off_color", "Unavailable buttons", "color",
      "Buttons that don't work right now, such as next when the player doesn't allow it."),
     ("Colors", "bar_colors", "Visualizer", "colors6",

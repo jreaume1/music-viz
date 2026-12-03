@@ -8,3 +8,5 @@ off_color = #546088
 bar_colors = #8be9fd #50fa7b #f1fa8c #ffb86c #ff79c6 #bd93f9
 label_colors = #bd93f9 #ff79c6
 hint_color = #f1fa8c
+album_color = #bd93f9
+playlist_color = #ffb86c

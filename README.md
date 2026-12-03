@@ -248,6 +248,7 @@ The settings go in `~/.config/music-viz/config`, a text file with every setting 
 | `background`, `foreground` | `#202020`, `#dddddd` | Background color, plain text |
 | `main_color` | `#ff5ef1` | Title, progress bar and volume bar |
 | `accent_color` | `#5ef1ff` | Artist and buttons |
+| `album_color`, `playlist_color` | `#5ea1ff`, `#8a6bff` | The album and playlist lines, icon and text |
 | `dim_color` | `#78788c` | Other text |
 | `off_color` | `#626271` | Buttons you can't use right now (grey, so you can still see them) |
 | `bar_colors` | Six colors | Visualizer, from bottom to top |
