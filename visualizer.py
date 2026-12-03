@@ -46,23 +46,37 @@ class Audio:
     def stop(self):
         self.on = False; self.run += 1
         if self.proc and self.proc.poll() is None: self.proc.terminate()
+    @staticmethod
+    def output():
+        """The default output's name, or "" if pactl can't tell."""
+        try: return subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True, timeout=2).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired): return ""
+    def follow(self, p, sink, run):
+        """Ends the recording when the default output changes (headphones plugged in, another device picked), so that
+        read() starts it again on the new one: the node.* properties keep it on the one it started on."""
+        while self.run == run and p.poll() is None:
+            time.sleep(1.5)
+            if self.output() not in ("", sink) and p.poll() is None: p.terminate(); return
     def read(self, run):
         while self.run == run:
+            sink = self.output()      # by name: @DEFAULT_MONITOR@ is only looked up once
             # the node.* properties: never another source (like a microphone)
             try: p = subprocess.Popen(["parec", "--format=s16le", f"--rate={RATE}", "--channels=2", "--latency-msec=20",
-                     "--device=@DEFAULT_MONITOR@", "--stream-name=visualizer", "--property=node.dont-reconnect=true",
-                     "--property=node.dont-fallback=true", "--property=node.dont-move=true"],
+                     f"--device={sink + '.monitor' if sink else '@DEFAULT_MONITOR@'}", "--stream-name=visualizer",
+                     "--property=node.dont-reconnect=true", "--property=node.dont-fallback=true", "--property=node.dont-move=true"],
                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
             except OSError: return
             self.proc, left = p, b""
+            threading.Thread(target=self.follow, args=(p, sink, run), daemon=True).start()
             while self.run == run:
                 data = p.stdout.read(8192)
                 if not data: break
                 data = left + data; cut = len(data) // 4 * 4; data, left = data[:cut], data[cut:]
                 with self.lock:
                     self.buf += data; del self.buf[:-KEEP]
+            switched = self.output() not in ("", sink)
             if p.poll() is None: p.terminate()
-            p.wait(); time.sleep(1)
+            p.wait(); time.sleep(0 if switched else 1)
     def last(self, n):
         """The last n samples: left, right."""
         with self.lock: data = bytes(self.buf[-4 * n:])
