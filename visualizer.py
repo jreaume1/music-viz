@@ -610,7 +610,10 @@ def cava(i):
             new = os.get_terminal_size(1); v = state("view"); top = int(v == "visualizer")
             if not state_there("cava-on"): mark("cava-on", True)      # (nowplaying.sh empties that folder as it starts)
             asked = state("ahead-cava").split()
-            if not ahead and asked and asked[0].isdigit() and not state_there("ahead-cava-done"):
+            if not ahead and asked and size and asked[0].isdigit() and not state_there("ahead-cava-done"):
+                t = int(asked[1:] == ["visualizer"])      # the size it has already (hidden behind the player alone): as it is,
+                if (new.columns, int(asked[0]) - t) == (size[0].columns, size[0].lines - size[1]): mark("ahead-cava-done", True); asked = []
+            if not ahead and asked and size and asked[0].isdigit() and not state_there("ahead-cava-done"):
                 # the view is about to change: cava takes the new size now, out of sight, and what it draws is kept to be
                 # shown the moment the pane has it. So its bars are never where the old size had them, nor start over in view
                 ahead, aim = os.terminal_size((new.columns, int(asked[0]))), (asked + [""])[1]
