@@ -76,7 +76,7 @@ nap() { read -r -t "$1" -u "$NAP" _; return 0; }      # waits like sleep, but a 
 woken() { ((redraw || poke)); }
 # mouse: panel-mouse.py drags the volume/progress bars and opens clicked links. It finds what is
 # where from the rows saved in $RUN, and keeps us off a bar being dragged with $RUN/drag-<vol|seek>.
-RUN=${XDG_RUNTIME_DIR:-/tmp}/music-viz-panel; mkdir -p -m 700 "$RUN"; rm -f "$RUN"/*; declare -A saved
+RUN=${XDG_RUNTIME_DIR:-/tmp}/music-viz-panel${MUSICVIZ_EXTRA:+-extra-$MUSICVIZ_EXTRA}; mkdir -p -m 700 "$RUN"; rm -f "$RUN"/*; declare -A saved      # (EXTRA: a player made in another window, with its own)
 echo "$$" > "$RUN/pid"      # (see poke)
 tty > "$RUN/tty"            # (see prepare)
 mkfifo "$RUN/nap"; exec {NAP}<>"$RUN/nap"      # never written to: nap reads it
@@ -214,7 +214,7 @@ icon_row() {   # top right: view toggles, pop out / put back, settings, close wh
     i+=("$c$(link musicviz://view/visualizer $'\ue473')")
   fi
 
-  if [[ -n ${MUSICVIZ_POP-} ]]; then
+  if [[ -n ${MUSICVIZ_POP-} && -z ${MUSICVIZ_EXTRA-} ]]; then
     if [[ -e $RUN/popped ]]; then
       i+=("$M$(link musicviz://pop/toggle $'\uf08d')")
     else
@@ -222,10 +222,24 @@ icon_row() {   # top right: view toggles, pop out / put back, settings, close wh
     fi
   fi
 
+  if [[ -n ${MUSICVIZ_POP-} && -n ${MUSICVIZ_EXTRA-} ]]; then      # another player: what its button does (tabguard.py says)
+    case $(cat "$RUN/popbtn" 2>/dev/null) in
+      out) i+=("$M$(link musicviz://pop/player $'\uf08e')") ;;
+      back) i+=("$M$(link musicviz://pop/player $'\uf08d')") ;;
+    esac
+  fi
+
+  if [[ -n ${KITTY_LISTEN_ON-} ]]; then      # fullscreen, and out of it (tabguard.py says which)
+    if [[ $(cat "$RUN/fs" 2>/dev/null) == 1 ]]; then i+=("$M$(link musicviz://pop/full $'\uf066')")
+    else i+=("$M$(link musicviz://pop/full $'\uf065')"); fi
+  fi
+
   [[ -n ${KITTY_LISTEN_ON-} ]] && i+=("$M$(link musicviz://term/new $'\uf120')")      # a terminal, in a new tab
   i+=("$M$(link musicviz://settings/panel $'\uf013')")
-  [[ -n ${MUSICVIZ_POP-} && ! -e $RUN/popped ]] && ((PINNED)) &&
+  [[ -n ${MUSICVIZ_POP-} && -z ${MUSICVIZ_EXTRA-} && ( ! -e $RUN/popped || $(cat "$RUN/fs" 2>/dev/null) == 1 ) ]] && ((PINNED)) &&      # (popped out: the title bar has one)
     i+=("$M$(link musicviz://pop/close $'\uf00d')")
+
+  [[ -n ${MUSICVIZ_EXTRA-} ]] && i+=("$M$(link musicviz://pop/tab $'\uf00d')")      # that tab alone
 
   local n=${#i[@]} all
   printf -v all "%s   " "${i[@]}"

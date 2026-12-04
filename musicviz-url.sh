@@ -50,7 +50,7 @@ in_player() {   # open $1 in a new tab of the browser that plays, else as $2 say
   esac; }
 
 # popped out, filling the screen and nothing playing: what's opened goes over the panel
-run=${XDG_RUNTIME_DIR:-/tmp}/music-viz-panel
+run=${XDG_RUNTIME_DIR:-/tmp}/music-viz-panel${MUSICVIZ_EXTRA:+-extra-$MUSICVIZ_EXTRA}
 [[ ( $action == launch || $action == focus ) && -e $run/big && -e $run/popped && ! -s $run/now ]] && python3 -I "$D/pin.py" under
 
 case $action in
@@ -90,16 +90,20 @@ case $action in
     exec 8>"$run/view.lock"; flock 8      # quick clicks: one toggle after the other, never both from the same state
     pid=$(cat "$run/pid" 2>/dev/null); [[ $pid =~ ^[0-9]+$ ]] || pid=""
     poke() { [[ -n $pid ]] && kill -USR1 "$pid" 2>/dev/null; }
-    lines() {   # the rows of the panes: "<nowplaying> <cava>"
+    lines() {   # of the player's panes (the tab clicked in): "<rows> <cava's rows> <id> <cava's id> <tab id>"
       kitten @ --to "$KITTY_LISTEN_ON" ls 2>/dev/null | python3 -Ic '
 import json, sys
-for o in json.load(sys.stdin):
-    for t in o["tabs"]:
-        rows = {w["title"]: w["lines"] for w in t["windows"]}
-        if "nowplaying" in rows and "cava" in rows: print(rows["nowplaying"], rows["cava"])'; }
+two, here = sys.argv[1], sys.argv[2]
+found = [(t, {w["title"]: w for w in t["windows"]}) for o in json.load(sys.stdin) for t in o["tabs"]]
+found = [(t, w) for t, w in found if "nowplaying" + two in w and "cava" + two in w]
+found.sort(key=lambda f: not any(str(w["id"]) == here for w in f[0]["windows"]))
+if found:
+    t, w = found[0]; top, low = w["nowplaying" + two], w["cava" + two]
+    print(top["lines"], low["lines"], top["id"], low["id"], t["id"])' "${MUSICVIZ_EXTRA:+2}" "${KITTY_WINDOW_ID-}"; }
+    read -r _ _ top_id low_id tab_id <<<"$(lines)"; [[ $tab_id =~ ^[0-9]+$ ]] || exit
     was=$(cat "$run/view" 2>/dev/null); now=$player; [[ $was == "$player" ]] && now=""      # "": both
     [[ -z $was ]] && lines > "$run/split"      # their heights while both show
-    top="" bottom=""; [[ -f $run/split ]] && read -r top bottom < "$run/split"
+    top="" bottom=""; [[ -f $run/split ]] && read -r top bottom _ < "$run/split"
     # A pane that changes size would show its old drawing out of place until it has made the new one (kitty keeps it at
     # the top, and moves its pictures). So each one that's about to be seen gets the new one ready first, for the height
     # it's going to have (nowplaying.sh into a file, which it prints as it gets that size; visualizer.py keeps cava's output)
@@ -113,10 +117,10 @@ for o in json.load(sys.stdin):
     fi
     for ((n = 0; n < 50; n++)); do      # half a second at most
       ready=1; for f in "${wait_for[@]}"; do [[ -e $f ]] || ready=""; done; [[ -n $ready ]] && break; sleep 0.01; done
-    if [[ -z $now ]]; then rm -f "$run/view"; k goto-layout splits
+    if [[ -z $now ]]; then rm -f "$run/view"; k goto-layout --match "id:$tab_id" splits
     else
-      title=nowplaying; [[ $now == visualizer ]] && title=cava
-      printf '%s' "$now" > "$run/view"; k focus-window --match "title:^$title\$"; k goto-layout stack
+      alone=$top_id; [[ $now == visualizer ]] && alone=$low_id
+      printf '%s' "$now" > "$run/view"; k focus-window --match "id:$alone"; k goto-layout --match "id:$tab_id" stack
     fi
     if [[ -n $was && -n $now ]]; then      # from one alone to the other: its size stays, so it's printed from here
       tty=$(cat "$run/tty" 2>/dev/null); [[ -s $run/frame && -c $tty ]] && cat "$run/frame" > "$tty"; fi
@@ -127,11 +131,13 @@ for o in json.load(sys.stdin):
     [[ -n ${MUSICVIZ_LAUNCHER-} && -f $MUSICVIZ_LAUNCHER ]] || exit 1
     exec bash "$MUSICVIZ_LAUNCHER" --set-theme "$player" ;;
   pop)    # top right icons: close the panel; pop it out / put it back
+    [[ $player == tab ]] && exec kitten @ --to "$KITTY_LISTEN_ON" close-tab --match "window_id:$KITTY_WINDOW_ID"      # a second player's close button
+    [[ $player == full ]] && exec kitten @ --to "$KITTY_LISTEN_ON" action --match "id:$KITTY_WINDOW_ID" music_viz_full
+    [[ $player == player ]] && exec kitten @ --to "$KITTY_LISTEN_ON" action --match "id:$KITTY_WINDOW_ID" music_viz_pop      # another player's pop button
     if [[ $player == close ]]; then
-      pid=$(cat "$run/kitty" 2>/dev/null)
-      [[ $pid =~ ^[0-9]+$ && $(ps -o comm= -p "$pid") == kitty ]] && kill "$pid"
-      exit
+      : > "$run/close-asked"; exit      # tabguard.py closes: asking first about unsaved settings, and other windows
     fi
+    [[ -n ${KITTY_LISTEN_ON-} ]] && kitten @ --to "$KITTY_LISTEN_ON" action --match "id:$KITTY_WINDOW_ID" music_viz_back >/dev/null 2>&1 && exit      # the player, dragged out: back
     exec python3 -I "$D/pin.py" toggle ;;
   launch) # idle-screen buttons: start (or bring forward) a music source (sources.py: what its button does)
     how=$(python3 -I "$D/sources.py" get "$player" open 2>/dev/null); [[ -n $how ]] || how=$player
@@ -178,7 +184,7 @@ for o in json.load(sys.stdin):
     sleep 0.8; exec "$D/focus-app.sh" dolphin ;;
   term)   # the terminal button: your shell, in a tab of its own (closed with exit, Ctrl+D, Ctrl+Shift+Q or from the menu a right click on its tab opens)
     [[ -n ${KITTY_LISTEN_ON-} ]] || exit 1
-    kitten @ --to "$KITTY_LISTEN_ON" launch --type=tab --tab-title terminal --cwd="$HOME" >/dev/null ;;
+    kitten @ --to "$KITTY_LISTEN_ON" launch --type=tab ${KITTY_WINDOW_ID:+--match=window_id:$KITTY_WINDOW_ID} --tab-title terminal --cwd="$HOME" >/dev/null ;;
   settings)   # the gear at the top right: the config in an editor, in a tab of the panel's window
     exec "$D/settings.sh" ;;
   help)   # the hint under the track: the page about the browser script, in the browser that plays, to install it there; Spotify: about its extension

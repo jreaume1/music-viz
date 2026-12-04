@@ -56,7 +56,7 @@ R = "\x1b[0m"
 TOKEN = re.compile(r"\x1b\]8;;(.*?)\x1b\\|\x1b\[[0-9;?]*[A-Za-z]|(.)", re.S)
 MOUSE = re.compile(rb"\x1b\[<(\d+);(-?\d+);(-?\d+)([Mm])")      # (outside the window, in a drag: below 0)
 KEY = re.compile(rb"\x1b[\[O][ABCD]")             # arrow keys, and Enter and Escape: for visualizer.py
-KEYS, VISUALIZER = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM), os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "music-viz-visualizer.sock")
+KEYS, VISUALIZER = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM), os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "music-viz-visualizer" + ("-extra-" + os.environ["MUSICVIZ_EXTRA"] if os.environ.get("MUSICVIZ_EXTRA") else "") + ".sock")
 KEYS.setblocking(False)
 tty = os.open("/dev/tty", os.O_RDWR)
 lock, mutex = open(os.path.join(RUN, "tty.lock"), "a"), threading.Lock()

@@ -5,6 +5,7 @@ the other open tab.
   settings.py              the form. Exit code: 0 leave, 10 saved and restart
   settings.py --example    prints a config with every setting at its default, explained (config.example)
   settings.py --ensure     writes that to your config if you have none yet"""
+import base64
 import json, os, re, select, shlex, shutil, signal, subprocess, sys, termios, textwrap, time, tty
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -21,9 +22,10 @@ import sources                                  # (noqa: it's beside this file, 
 import themekit
 # the keys of an open list, on a bar of their own under it (KEYS_ABOVE: over it)
 LIST_KEYS = " \u2191\u2193: choose  Enter: select  Esc: close "
-THEME_KEYS = " \u2191\u2193: choose  Enter: select  Right click/Del: edit yours  Esc: close "
+THEME_KEYS = " \u2191\u2193: choose  Enter: select  Right click/Del: edit theme  Esc: close "
+QUIT = "Quit without saving your changes?"
 ACT = "\0act:"                                    # (the choices of what to do with a theme of yours)
-CHECK_KEYS = " \u2191\u2193: choose  Shift+\u2191\u2193: reorder  Enter: add/remove  Esc: close "
+CHECK_KEYS = " \u2191\u2193: choose  Left click: add/remove  Enter: add  Del: remove \n Shift+\u2191\u2193 or drag: change order  Esc: close "      # (two rows)
 KEYS_ABOVE = False
 
 # what music-viz starts with when neither the config nor the theme says otherwise (as in music-viz)
@@ -37,9 +39,13 @@ DEFAULTS = {"width": "1008", "height": "490", "theme": "default", "font": "FiraC
             "opacity": "0.6", "browser": "default", "hints": "on", "background": "#202020", "foreground": "#dddddd",
             "main_color": "#ff5ef1", "accent_color": "#5ef1ff", "dim_color": "#78788c", "off_color": "#626271",
             "bar_colors": "#5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a", "label_colors": "#bd5eff #5ef1ff",
-            "hint_color": "#bd5eff", "album_color": "#5ea1ff", "playlist_color": "#8a6bff", "sources": "spotify soundcloud youtube elisa browser", "brand_colors": "on", "start_terminal": "off", "pin": "off"}
+            "hint_color": "#bd5eff", "album_color": "#5ea1ff", "playlist_color": "#8a6bff", "opacity_pinned": "same", "opacity_popped": "same", "opacity_full": "same", "opacity_tabs": "same",
+            "layer_pinned": "below", "layer_popped": "above", "sources": "spotify soundcloud youtube elisa browser", "brand_colors": "on", "start_terminal": "off", "pin": "off"}
 PLACES = (("off", "Off"), ("top-left", "Top left"), ("top-right", "Top right"), ("center", "Center"), ("bottom-left", "Bottom left"),
           ("bottom-right", "Bottom right"))
+LAYERS = (("below", "Below other windows"), ("normal", "Like any window"), ("above", "Above other windows"))
+RESTART = ("width", "height", "pin", "layer_pinned", "font", "browser")      # what only a restart of the panel applies
+STEPPED = ("opacity", "opacity_opt")                # kinds Left, Right and the - + beside them step
 if MAC: DEFAULTS["sources"] = "spotify soundcloud youtube music browser"      # (as sources.py)
 LOOK = ("font", "font_size", "background", "foreground", "main_color", "accent_color", "dim_color", "off_color", "bar_colors", "label_colors",
         "hint_color", "album_color", "playlist_color")
@@ -58,6 +64,20 @@ FIELDS = [
     ("Window", "start_terminal", "Open terminal on startup", "toggle",
      "On: the panel starts with a terminal tab open and shown, beside the Needle Drop player's tab. Off: it starts on "
      "the Needle Drop player."),
+    ("See-through and stacking", "opacity_pinned", "Opacity pinned", "opacity_opt",
+     "The background opacity while the panel is pinned in its place: same (as Background opacity), or 0 to 1. Left "
+     "and Right, or - and +, change it."),
+    ("See-through and stacking", "opacity_popped", "Opacity popped out", "opacity_opt",
+     "The background opacity while the panel is popped out, and in windows of tabs dragged out of it: same (as "
+     "Background opacity), or 0 to 1. Left and Right, or - and +, change it."),
+    ("See-through and stacking", "opacity_full", "Opacity full screen", "opacity_opt",
+     "The background opacity while a window of the panel is full screen or maximized: same, or 0 to 1."),
+    ("See-through and stacking", "opacity_tabs", "Opacity in other tabs", "opacity_opt",
+     "The background opacity while the panel shows a terminal or the settings: same, or 0 to 1."),
+    ("See-through and stacking", "layer_pinned", "Pinned panel stays", "layer",
+     "Where the pinned panel is among your other windows (KDE Plasma; counts after a restart)."),
+    ("See-through and stacking", "layer_popped", "Popped out stays", "layer",
+     "Where the panel is among your other windows while popped out (KDE Plasma; counts from the next pop out)."),
     ("Browser", "browser", "Browser", "browser",
      "The browser the panel opens: the Browser, SoundCloud and YouTube buttons under \"Nothing playing\" start it or "
      "bring it forward. \"Default browser\" is whichever one your system uses for links. Links for a song that's "
@@ -102,7 +122,8 @@ FIELDS = [
     ("Colors", "hint_color", "Setup hints", "color",
      "The line under the track that suggests the browser script or the Spotify extension."),
 ]
-GROUPS = {"Window": "", "Look": "", "Browser": "", "Sources": "",
+if MAC: FIELDS = [f for f in FIELDS if f[3] != "layer"]      # (KWin's window rules)
+GROUPS = {"Window": "", "See-through and stacking": "", "Look": "", "Browser": "", "Sources": "",
           "Colors": "Each one comes from the theme unless you set it here. Clear one to go back to the theme's."}
 
 def valid(k, v):
@@ -112,6 +133,8 @@ def valid(k, v):
         "int": lambda: re.fullmatch(r"[1-9][0-9]{1,4}", v),
         "num": lambda: re.fullmatch(r"[0-9]+(\.[0-9]+)?", v) and float(v) > 0,
         "opacity": lambda: re.fullmatch(r"0(\.[0-9]+)?|1(\.0+)?", v),
+        "opacity_opt": lambda: re.fullmatch(r"same|0(\.[0-9]+)?|1(\.0+)?", v),
+        "layer": lambda: v in dict(LAYERS),
         "font": lambda: v.strip(),
         "theme": lambda: re.fullmatch(r"[A-Za-z0-9_-]+", v),
         "browser": lambda: re.fullmatch(r"default|auto|firefox|librewolf|zen|chrome|chromium|brave|edge|vivaldi|opera|safari|arc", v),
@@ -246,7 +269,8 @@ def show_in_panel(values, other):
         return not subprocess.run(["bash", launcher, "--preview", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15).returncode
     except (OSError, subprocess.TimeoutExpired): return False
 
-TITLE, UNSAVED = "music-viz settings", "settings (unsaved)"      # this screen's tab (settings.sh looks for both)
+NUMBER = os.environ.get("MUSICVIZ_SETTINGS_NUMBER", "")        # " 2" and so on: another window's (tabguard.py)
+TITLE, UNSAVED = f"music-viz settings{NUMBER}", f"settings{NUMBER} (unsaved)"      # this screen's tab (settings.sh looks for both)
 
 REMOVED = os.path.join(CACHE, "sources-removed")
 
@@ -279,6 +303,8 @@ class Form:
         t = current_theme(self.values["theme"])
         if t in self.themes: self.values["theme"] = t
         self.saved = dict(self.values)
+        self.started = dict(self.values)              # (as the panel has them until it restarts)
+        self.flagged = False                          # tabguard.py told of unsaved changes (flag)
         self.began = {k: self.shown(k) for k in ("main_color", "accent_color", "dim_color", "off_color")}
         self.c = panel_colors()
         self.panel = dict(self.c)                     # (as the panel has them: see preview)
@@ -298,6 +324,9 @@ class Form:
         self.sliding = False                          # something doesn't fit, and moves: drawn again and again
         self.since, self.moving = {}, set()           # when each moving text started; the ones in this drawing
         self.menu = None                              # [options [(value, text, swatches)], highlighted, scroll] while open
+        self.hidden = False                           # the question gone for a moment (see click)
+        self.menu_box = (0, 0, 0, 0)                  # where it's drawn, with its keys: left, top, right, bottom
+        self.dragged, self.pressed, self.moved = "", 0, False      # the source held by the mouse, its row, whether it's been dragged
         self.message = ""                             # a problem to show instead of the explanation
         self.asking = None                            # what to do on y, while asking whether to throw changes away
         self.picker = None                            # the color picker while open
@@ -307,6 +336,8 @@ class Form:
         self.answer = "n"                             # the answer to a question that the keys are on
         self.previewed = None                         # the unsaved settings the panel is showing
         self.titled = None                            # the tab's name, as last set
+        self.demoed = ""                              # the opacity this window is showing off (demo)
+        self.tried = ""                               # the opacity setting changed last, and not saved
 
     # --- values
     def look(self):
@@ -336,6 +367,7 @@ class Form:
             return [(n, n, [d[1].get(x, DEFAULTS[x]) for x in ("background", "main_color", "accent_color", "dim_color")],
                      d[0]) for n, d in self.themes.items()]
         if k == "pin": return [(v, n, [], "") for v, n in PLACES]
+        if f[3] == "layer": return [(v, n, [], "") for v, n in LAYERS]
         if k == "browser":
             bs = self.browsers or [("firefox", "Firefox")]
             opts = [("default", f"Default browser ({bs[0][1]})", [], "")] + [(b, n, [], "") for b, n in bs]
@@ -349,6 +381,39 @@ class Form:
         return []
 
     # --- drawing
+    def demo(self):
+        """On an opacity's row, this window shows that opacity as it's changed (tabguard.py sees to it), and goes on
+        showing the one changed last until it's saved or thrown away. The escape code that says so, "" if it already
+        knows."""
+        f, value = self.field(), ""
+        on = f[1] if f and f[3] in STEPPED else ""
+        if on and self.values[on] != self.saved[on]: self.tried = on
+        if self.tried and self.values[self.tried] == self.saved[self.tried]: self.tried = ""      # saved, or put back
+        if k := on or self.tried:
+            value = self.values[k]
+            if value == "same": value = self.values["opacity"] or self.shown("opacity")
+            if not valid("opacity", value): value = ""
+        if value == self.demoed: return ""
+        self.demoed = value
+        return "\x1b]1337;SetUserVar=music_viz_opacity" + (f"={base64.b64encode(value.encode()).decode()}" if value else "") + "\x07"
+
+    def flag(self):
+        """tabguard.py told whether there are changes not saved: it asks about them before the panel closes. The
+        escape code that says so, "" if it already knows."""
+        now = self.changed()
+        if now == self.flagged: return ""
+        self.flagged = now
+        return "\x1b]1337;SetUserVar=music_viz_unsaved" + ("=MQ==" if now else "") + "\x07"
+
+    def save_and_quit(self):
+        """Asked for as the panel closes (tabguard.py). Something typed that's wrong: it stays, to be put right."""
+        self.asking = self.menu = None
+        if self.picker: self.picked("cancel")
+        if self.edit is not None: self.finish_edit()
+        if self.edit is not None: return None
+        write_config(config_text(self.values, self.look(), self.other)); self.saved = dict(self.values)
+        return 11
+
     def preview(self):
         """This screen in the colors being edited, where they're no longer the ones it opened with."""
         for k, name in (("main_color", "MAIN"), ("accent_color", "ACCENT"), ("dim_color", "DIM"), ("off_color", "OFF")):
@@ -423,7 +488,7 @@ class Form:
             return f"{A if focused else ''}{t}{R}", len(t)
         theirs = k in LOOK and not v and kind not in ("color", "colors6", "colors2")      # (a font or size not set here)
         if theirs: v = self.shown(k)
-        if kind in ("theme", "browser", "font", "pin"):
+        if kind in ("theme", "browser", "font", "pin", "layer"):
             o = next((o for o in self.options(f) if o[0] == v), (v, v, [], ""))
             sw = "".join(self.swatch(x) for x in o[2])
             if theirs: o = (o[0], o[1], o[2], "(from the theme)")
@@ -433,6 +498,7 @@ class Form:
             return f"{A if focused else ''}{t}{R}" + (" " + sw if sw else "") + extra, used + (len(said) + 2 if said else 0)
         note = f"  {D}(from the theme){R}" if theirs else f"  {D}(default {DEFAULTS[k]}){R}" if v != DEFAULTS[k] else ""
         t = f"[ {v} ]"
+        if kind in STEPPED: note = ""                 # (after the - and + beside it: draw)
         return f"{A if focused else ''}{t}{R}{note}", len(t)
 
     def draw(self):
@@ -440,7 +506,7 @@ class Form:
         self.preview(); self.sliding = False
         self.since = {k: t for k, t in self.since.items() if k in self.moving}; self.moving = set()      # (gone: from the start again)
         D, A, M, R, O = self.sgr("DIM"), self.sgr("ACCENT"), self.sgr("MAIN", True), "\x1b[22;39m", self.sgr("OFF")
-        out, self.hits = ["\x1b[?25l"], []
+        out, self.hits = ["\x1b[?25l", self.demo(), self.flag()], []
         put = lambda y, s: out.append(f"\x1b[{y + 1};1H\x1b[2K{s}")
         hint = "Enter: choose   Tab: switch tabs   Esc: leave" if self.focus >= len(self.items) else "Enter: change   Tab: switch tabs   Esc: save, edit, reset, or cancel"
         if self.menu or self.picker or self.asking: hint = ""      # (those say their own keys)
@@ -479,6 +545,11 @@ class Form:
             val, vw = self.value_text(f, focused)
             put(form_top + r, f"  {mark} {label}\x1b[{VX}G{val}")
             self.hits.append((form_top + r, 0, cols, ("field", i)))
+            if f[3] in STEPPED and not (self.edit is not None and focused):
+                at = VX + 12                          # beside the value, in a column: down, up; then what it is by default
+                said = f"  {D}(default {DEFAULTS[f[1]]}){R}" if self.values[f[1]] != DEFAULTS[f[1]] else ""
+                out.append(f"\x1b[{form_top + r + 1};{at}H{A}{self.under(('step', i, -1), '[-]')} {self.under(('step', i, 1), '[+]')}{R}{said}")
+                self.hits[:0] = [(form_top + r, at - 1, at + 2, ("step", i, -1)), (form_top + r, at + 3, at + 6, ("step", i, 1))]
             if f[3] == "toggle": self.hits.append((form_top + r, VX - 1, VX + 4, ("set", i, "on"))); self.hits.append((form_top + r, VX + 6, VX + 12, ("set", i, "off")))
         if len(lines) > form_h:       # where in the list this is
             more_up, more_down = self.top > 0, self.top + form_h < len(lines)
@@ -502,15 +573,15 @@ class Form:
         elif self.message: text = self.message
         elif self.note: text = self.note
         elif tool: text = f"{TOOLS[tool[0]][1]}: {TOOLS[tool[0]][2]}"
-        elif f: text = f"{f[2]}: {f[4]}" + (f" Del, Backspace, or a right click on this setting: reset {'the color' if f[3].startswith('color') else 'it'} back to the default (from the theme)." if f[1] in LOOK else "")
-        else: text = {"save": "Saves your settings, then asks whether to restart the panel, so that they count right away.",
+        elif f: text = f"{f[2]}: {f[4]}" + (f" Del or a right click on this setting: reset {'the color' if f[3].startswith('color') else 'it'} back to the default (from the theme)." if f[1] in LOOK else "")
+        else: text = {"save": "Saves your settings. Most count right away; if one needs the panel restarted, it asks whether to now.",
                       "reset": "Puts every setting back to its default. Nothing changes until you save, and your own themes stay.",
                       "file": "Opens the settings file in a text editor, for changing it by hand. Closing the editor brings you back here.",
                       "cancel": "Goes back to the panel without saving."}[self.buttons[self.focus - len(self.items)][1]]
         wrapped = textwrap.wrap(re.sub(r"\x1b\[[0-9;]*m", "", text), cols - 6) if not self.asking else ["", "", text]      # (a question: halfway down to the buttons)
         first = self.phase(len(wrapped) - 4, text) if len(wrapped) > 4 else 0      # (a longer one goes by, line by line)
         for n in range(4):
-            line = wrapped[first + n] if first + n < len(wrapped) else ""
+            line = wrapped[first + n] if first + n < len(wrapped) and not (self.asking and self.hidden) else ""
             colour = "\x1b[38;2;243;139;168m" if self.message and not self.asking else ("\x1b[38;2;255;255;255m" if not self.asking else "")
             put(y + 1 + n, f"{' ' * (pad if self.asking else 3)}{colour}{line}{R}")
         # the buttons
@@ -531,18 +602,20 @@ class Form:
             nw = max((len(o[1]) for o in opts if o[2]), default=0)      # names as wide as each other: colors in line
             w = max(1 + max(len(o[1]), nw if o[2] else 0) + (len(o[3]) + 2 if o[3] else 0) + (2 * len(o[2]) + 2 if o[2] else 0) for o in opts) + 1
             checks = FIELDS[self.items[i][1]][3] == "sources"
-            keys = CHECK_KEYS if checks else THEME_KEYS if FIELDS[self.items[i][1]][3] == "theme" and not opts[0][0].startswith(ACT) else LIST_KEYS
-            w = max(w, len(keys) - 2)                    # (the bar: as wide as the box with its sides)
+            keys = (CHECK_KEYS if checks else THEME_KEYS if FIELDS[self.items[i][1]][3] == "theme" and not opts[0][0].startswith(ACT) else LIST_KEYS).split("\n")
+            w = max(w, max(map(len, keys)) - 2)                    # (the bar: as wide as the box with its sides)
             w = min(w, cols - VX - 1)
-            h = min(len(opts), max(3, rows - 6))      # (with its bar: never over the buttons, nor the blank line above them)
+            under = len(keys) - 1                     # (rows of the bar past its first)
+            h = min(len(opts), max(3, rows - 6 - under))      # (with its bar: never over the buttons, nor the blank line above them)
             y0 = form_top + n + 1
-            if y0 + h + 3 > rows - 2: y0 = max(1, rows - h - 5)
-            if y0 + h + 3 > y:       # over the explanation: that isn't drawn, rather than showing in pieces around the box
+            if y0 + h + 3 + under > rows - 2: y0 = max(1, rows - h - 5 - under)
+            if y0 + h + 3 + under > y:       # over the explanation: that isn't drawn, rather than showing in pieces around the box
                 out += [f"\x1b[{r + 1};1H\x1b[2K" for r in range(y, y + 5)]
             bar = y0 if KEYS_ABOVE else y0 + h + 2
-            if KEYS_ABOVE: y0 += 1
+            if KEYS_ABOVE: y0 += len(keys)
             sc = max(0, min(sc, len(opts) - h)); sc = min(sc, hi); sc = max(sc, hi - h + 1); self.menu[2] = sc
             x0 = VX - 1
+            self.menu_box = (x0 - 1, min(y0, bar), x0 + w + 1, max(y0 + h + 2, bar + len(keys)))
             out.append(f"\x1b[{y0 + 1};{x0}H{A}┌{'─' * w}┐{R}\x1b[K")      # (\x1b[K: nothing left showing beside it)
             for r in range(h):
                 o = opts[sc + r]; sel = sc + r == hi
@@ -560,10 +633,10 @@ class Form:
                 elif sel: body = f"\x1b[7m{body}\x1b[27m"
                 body += " " * max(0, w - vis)
                 out.append(f"\x1b[{y0 + 2 + r};{x0}H{A}│{R}{M if sel else ''}{body}{R}{A}│{R}\x1b[K")
-                self.hits.insert(0, (y0 + 1 + r, x0, x0 + w + 1, ("pick", sc + r)))
+                self.hits.insert(0, (y0 + 1 + r, x0, x0 + w, ("pick", sc + r)))      # (not on the box's sides)
             out.append(f"\x1b[{y0 + h + 2};{x0}H{A}└{'─' * w}┘{R}\x1b[K")
-            if self.message: keys = self.message      # (the explanation's place may be under the box)
-            out.append(f"\x1b[{bar + 1};{x0}H{themekit.keys_bar(M, keys, w + 2)}\x1b[K")
+            if self.message: keys = [self.message] + [""] * under      # (the explanation's place may be under the box)
+            out += [f"\x1b[{bar + 1 + n};{x0}H{themekit.keys_bar(M, line, w + 2)}\x1b[K" for n, line in enumerate(keys)]
         if self.picker:
             out += [f"\x1b[{r + 1};1H\x1b[2K" for r in range(y, y + 5)]      # (no explanation, in pieces around it)
             out.append(self.picker.draw(cols, rows, A, M, D, self.under))
@@ -619,6 +692,17 @@ class Form:
         """The panel back in the saved settings."""
         if self.previewed is not None: show_in_panel(self.saved, self.other); self.previewed = None
 
+    def nudge(self, d):
+        """A step of an opacity, 0.05 at a time. One that can be "same" gets there past 1."""
+        f = self.field(); k = f[1]; self.message = self.note = ""
+        v = self.shown(k)
+        if v == "same":
+            if d > 0: return
+            v = 20                                    # (down from same: from 1)
+        else: v = round(float(v) * 20) + d
+        if f[3] == "opacity_opt" and (v > 20 or self.values[k] == "same"): self.values[k] = "same" if v > 20 else "1"; return
+        self.values[k] = f"{max(0, min(20, v)) / 20:g}"
+
     def activate(self):
         f = self.field(); tool = self.tool(); self.note = ""
         if tool: return self.use_tool(TOOLS[tool[0]][0])
@@ -626,7 +710,7 @@ class Form:
             return self.button(self.buttons[self.focus - len(self.items)][1])
         k, kind = f[1], f[3]
         if kind == "toggle": self.values[k] = "off" if self.values[k] == "on" else "on"
-        elif kind in ("theme", "browser", "font", "pin", "sources"):
+        elif kind in ("theme", "browser", "font", "pin", "layer", "sources"):
             opts = self.options(f)
             if kind == "font" and len(opts) == 1: return self.start_edit(f)       # (no fonts found: just a box)
             hi = next((n for n, o in enumerate(opts) if o[0] == self.shown(k)), 0)
@@ -739,7 +823,7 @@ class Form:
         self.themes = themes(); self.values["theme"] = name
         for k in themekit.KEYS:                           # (the theme's, now; a font it doesn't name stays yours)
             if k in themekit.COUNT or k in colors: self.values[k] = ""
-        self.note = f"Theme \"{name}\" saved and chosen. Save, and restart the panel to see it."
+        self.note = f"Theme \"{name}\" saved and chosen. Save to see it."
 
     def save_as(self, typed):
         name = themekit.slug(typed)
@@ -800,6 +884,7 @@ class Form:
             self.message = {"int": "That needs to be a whole number of pixels, such as 1008.",
                             "num": "That needs to be a number, such as 12 or 11.5.",
                             "opacity": "That needs to be a number from 0 to 1, such as 0.6.",
+                            "opacity_opt": "That needs to be same, or a number from 0 to 1, such as 0.8.",
                             "color": "That needs to be a color written as # and six hex digits, such as #ff5ef1. Empty: the theme's.",
                             "colors6": "That needs six colors such as #5ef1ff, separated by spaces. Empty: the theme's.",
                             "colors2": "That needs two colors such as #bd5eff, separated by a space. Empty: the theme's.",
@@ -819,6 +904,29 @@ class Form:
         if opts[n][0] == "\0type": return self.start_edit(f)
         self.values[f[1]] = opts[n][0]
 
+    def hold(self, n):
+        """The mouse pressed on a source: held, to be dragged, or added or taken off when let go (drop)."""
+        self.menu[1] = n; self.message = ""
+        self.dragged, self.pressed, self.moved = self.menu[0][n][0], n, False
+
+    def drag_source(self, x, y):
+        """The held source, moved to where the mouse is among the buttons. True if the order changed."""
+        if not (self.dragged and self.menu and self.field() and self.field()[3] == "sources"): return False
+        over = next((w[1] for r, a, b, w in self.hits if w[0] == "pick" and r == y), None)
+        if over is None or (over == self.pressed and not self.moved): return False
+        self.moved = True                             # dragged, not clicked
+        f = self.field(); on = self.values[f[1]].split(); new = self.dragged not in on
+        if new: on.append(self.dragged)               # (one that was off: put among them)
+        to = min(over, len(on) - 1)                   # (they're listed first, in order; below them: last)
+        if on.index(self.dragged) == to and not new: return False
+        on.remove(self.dragged); on.insert(to, self.dragged); self.chose(f, on, self.dragged)
+        return True
+
+    def drop(self):
+        """The mouse let go: a source clicked, not dragged, is added or taken off."""
+        name, self.dragged = self.dragged, ""
+        if name and not self.moved and self.menu and self.field() and self.field()[3] == "sources": self.pick([o[0] for o in self.menu[0]].index(name))
+
     def chose(self, f, on, name):
         """The sources are now on: the open list again, still on name."""
         self.values[f[1]] = " ".join(on); self.message = ""
@@ -837,6 +945,14 @@ class Form:
         self.values = {k: ("" if k in LOOK else v) for k, v in DEFAULTS.items()}
         self.message = ""; self.note = "Back to the defaults. Save to keep them."
 
+    def quit(self):
+        """The close button at the tab's top right (tabguard.py): like Cancel, from wherever you are."""
+        if self.asking and self.asking[0] == QUIT: return self.ask_again()
+        if self.picker: self.picked("cancel")
+        self.menu = None; self.edit = None; self.renaming = self.describing = ""; self.message = self.note = ""
+        if not self.changed(): return 0
+        self.asking = (QUIT, 0); self.answer = "y"
+
     def button(self, act):
         if act == "cancel":
             if self.changed(): self.asking = ("Throw away your changes?", 0); self.answer = "y"
@@ -849,12 +965,18 @@ class Form:
         else:
             write_config(config_text(self.values, self.look(), self.other))
             self.saved = dict(self.values); self.message = ""      # (stays here)
-            self.note = "Saved. It counts from the next time the panel starts."      # (shown if the answer is no)
-            self.sync_preview()
-            self.asking = ("Saved. Restart the panel now?", 10); self.answer = "y"
+            applied = show_in_panel(self.saved, self.other)      # at once, all that can be without a restart
+            if applied: self.previewed = None
+            waiting = [f[2] for f in FIELDS if f[1] in RESTART and self.saved[f[1]] != self.started[f[1]]]
+            if applied and not waiting: self.note = "Saved."; return None
+            self.note = "Saved. Changes will be applied when the application is restarted."      # (shown if the answer is no)
+            names = " and ".join(waiting) if len(" and ".join(waiting)) <= 24 else f"{len(waiting)} changes"
+            self.asking = (f"Saved. Restart to apply {names}?" if applied else "Saved. Restart the panel now?", 10); self.answer = "y"
 
     def key(self, k):
         """Returns an exit code when the form is done."""
+        if k == "quit": return self.quit()
+        if k == "save-quit": return self.save_and_quit()
         if self.picker: return self.picked(self.picker.key_press(k))
         if self.asking:
             if k in ("left", "right", "tab", "shift-tab"): self.answer = "n" if self.answer == "y" else "y"; return None
@@ -877,8 +999,11 @@ class Form:
             elif k in ("down", "tab"): self.menu[1] = (hi + 1) % len(opts)
             elif k == "pgup": self.menu[1] = max(0, hi - 8)
             elif k == "pgdn": self.menu[1] = min(len(opts) - 1, hi + 8)
+            elif k in ("enter", " ") and self.field()[3] == "sources":      # only adds (Del takes off; a click does either, drop)
+                if opts[hi][0] not in self.values[self.field()[1]].split(): self.pick(hi)
             elif k == "enter": self.pick(hi)
-            elif k == " " and self.field()[3] == "sources": self.pick(hi)
+            elif k in ("delete", "backspace") and self.field()[3] == "sources":      # takes its button off (never adds)
+                if opts[hi][0] in self.values[self.field()[1]].split(): self.pick(hi)
             elif k in ("shift-up", "shift-down") and self.field()[3] == "sources": self.shift(-1 if k == "shift-up" else 1)
             elif k == "esc" and acting: self.themes_again(opts[0][0].split(":", 1)[1])
             elif k == "esc": self.menu = None; self.message = ""
@@ -903,8 +1028,10 @@ class Form:
             n = len(self.items)
             self.focus = n + (self.focus - n + (-1 if k == "left" else 1)) % len(self.buttons); self.message = self.note = ""
         elif k in ("left", "right") and self.field() and self.field()[3] == "toggle": self.activate()
+        elif k in ("left", "right") and self.field() and self.field()[3] in STEPPED: self.nudge(-1 if k == "left" else 1)
         elif k in ("enter", " "): return self.activate()
-        elif k in ("backspace", "delete") and self.field() and self.field()[1] in LOOK: self.values[self.field()[1]] = ""
+        elif k == "delete" and self.field() and self.field()[3] == "opacity_opt": self.values[self.field()[1]] = "same"
+        elif k == "delete" and self.field() and self.field()[1] in LOOK: self.values[self.field()[1]] = ""      # the theme's again
         elif k == "esc":                              # from the settings to the buttons; from there, out
             if self.focus >= len(self.items): return self.button("cancel")
             self.back, self.focus = self.focus, len(self.items); self.message = self.note = ""
@@ -913,16 +1040,22 @@ class Form:
 
     def click(self, x, y, button):
         """A click at column x, row y (from 0)."""
+        if self.asking and not any(w[0] == "answer" and r == y and a <= x < b for r, a, b, w in self.hits):
+            return self.ask_again()
         if self.picker:
             if self.picker.inside(x, y): return self.picked(self.picker.click(x, y))
             self.picked("use")                        # a click elsewhere keeps the color, and does what it's on
+        if self.menu and self.in_menu(x, y) and not any(w[0] == "pick" and r == y and a <= x < b for r, a, b, w in self.hits):
+            return None                               # on its edge or its bar: it stays open
         for row, a, b, what in self.hits:
             if row != y or not a <= x < b: continue
             if self.asking:
                 if what[0] == "answer":
                     return self.key(what[1])                  # (as with the keyboard: the button stays lit)
                 continue
-            if what[0] == "pick": self.pick(what[1]); return None
+            if what[0] == "pick":
+                if self.field()[3] == "sources": return self.hold(what[1])
+                self.pick(what[1]); return None
             if self.menu: break                       # outside the box: closes it
             if self.edit is not None: self.finish_edit()
             if self.edit is not None: return None     # (still something wrong with it)
@@ -932,26 +1065,41 @@ class Form:
                 if code is not None or not self.asking: self.release()      # (a question: until it's answered)
                 return code
             self.focus = what[1]; self.message = self.note = ""
+            if what[0] == "step": return self.nudge(what[2])
             if what[0] == "set": self.values[FIELDS[self.items[what[1]][1]][1]] = what[2]; return None
             return self.activate()
         if self.menu: self.menu = None
         elif self.edit is not None: self.finish_edit()
         return None
 
+    def in_menu(self, x, y):
+        """On the open list or its bar of keys."""
+        left, top, right, bottom = self.menu_box
+        return left <= x < right and top <= y < bottom
+
+    def ask_again(self):
+        """The question gone for a moment and back, so it's seen to be waiting for its answer."""
+        self.hidden = True; self.draw(); time.sleep(0.15); self.hidden = False
+        return None
+
     def right_click(self, x, y):
-        """Backs out of what's open, like Esc: closes the box, stops typing, says no to a question. On a color: the
-        theme's. With nothing open it does nothing: leaving is Esc, or Cancel."""
+        """Backs out of what's open, like Esc: closes the box (clicked outside it), stops typing. A question stays,
+        and blinks: it takes an answer. On a color: the theme's. With nothing open it does nothing: leaving is Esc, or
+        Cancel."""
         if not self.menu and self.edit is None and not self.asking and not self.picker:
             for row, a, b, what in self.hits:
                 if row == y and a <= x < b and what[0] == "field" and FIELDS[self.items[what[1]][1]][1] in LOOK:
                     self.focus = what[1]; self.values[FIELDS[self.items[what[1]][1]][1]] = ""; return None
-        if self.asking:
-            self.key("esc"); return None
-        if self.menu and self.field() and self.field()[3] == "theme" and not self.menu[0][0][0].startswith(ACT):
-            for row, a, b, what in self.hits:      # on a theme in the list: rename or delete it
-                if what[0] == "pick" and row == y and a <= x < b: self.menu[1] = what[1]; self.theme_actions(self.menu[0][what[1]][0]); return None
-        if self.picker: return self.picked("cancel")
-        if self.menu or self.edit is not None or self.picker: return self.key("esc")
+        if self.asking: return self.ask_again()
+        if self.picker:                               # backing out of a box takes a click outside it
+            return None if self.picker.inside(x, y) else self.picked("cancel")
+        if self.menu:
+            if self.field() and self.field()[3] == "theme" and not self.menu[0][0][0].startswith(ACT):
+                for row, a, b, what in self.hits:      # on a theme in the list: rename or delete it
+                    if what[0] == "pick" and row == y and a <= x < b: self.menu[1] = what[1]; self.theme_actions(self.menu[0][what[1]][0]); return None
+            if not self.in_menu(x, y): self.menu = None; self.message = ""
+            return None
+        if self.edit is not None: return self.key("esc")
         self.release()
         return None                                   # (nothing open: it doesn't leave the settings)
 
@@ -963,6 +1111,7 @@ class Form:
 
 KEYS = {"\x1b[A": "up", "\x1b[B": "down", "\x1b[C": "right", "\x1b[D": "left", "\x1b[H": "home", "\x1b[F": "end",
         "\x1b[1~": "home", "\x1b[4~": "end", "\x1b[3~": "delete", "\x1b[5~": "pgup", "\x1b[6~": "pgdn", "\x1b[Z": "shift-tab",
+        "\x1b[999~": "quit", "\x1b[998~": "save-quit",      # (not keys: sent by tabguard.py)
         "\x1b[O": "blur", "\x1b[I": "focus", "\x1b[1;2A": "shift-up", "\x1b[1;2B": "shift-down",
         "\x1bOA": "up", "\x1bOB": "down", "\x1bOC": "right", "\x1bOD": "left", "\x1bOH": "home", "\x1bOF": "end",
         "\r": "enter", "\n": "enter", "\t": "tab", "\x7f": "backspace", "\x08": "backspace", "\x15": "ctrl-u",
@@ -992,13 +1141,14 @@ def edit_file(form):
     if after != before:                               # chosen in the file just now: not what the panel still shows
         new.values["theme"] = new.saved["theme"] = after or DEFAULTS["theme"]
     new.back, new.top = form.back, form.top
+    new.started = form.started
     new.focus = len(new.items) + [act for _, act in new.buttons].index("file")      # on Edit the file, however it was chosen
     if not problems:                                  # what music-viz would say about the file at its next start
         try: problems = subprocess.run(["bash", os.environ.get("MUSICVIZ_LAUNCHER") or shutil.which("music-viz") or os.path.join(HERE, "music-viz"),
                                         "--themes"], capture_output=True, text=True, timeout=10).stderr.strip()
         except (OSError, subprocess.TimeoutExpired): pass
     new.message = " ".join(problems.split())
-    if not new.message: new.note = "Back from the file. Changes in it count after the panel restarts: Save asks."
+    if not new.message: new.note = "Back from the file. Save to apply the changes in it."
     return new
 
 def run():
@@ -1009,10 +1159,12 @@ def run():
     code, dirty = None, True
     def screen(on):
         if on:
-            sys.stdout.write("\x1b[?1049h\x1b[?25l\x1b[?1003h\x1b[?1004h\x1b[?1006h\x1b[2J"); sys.stdout.flush(); tty.setraw(fd)
+            sys.stdout.write("\x1b[?1049h\x1b[?25l\x1b[?1003h\x1b[?1004h\x1b[?1006h\x1b[2J")
+            sys.stdout.write("\x1b]1337;SetUserVar=music_viz_form=MQ==\x07"); sys.stdout.flush(); tty.setraw(fd)      # (tabguard.py: it can be asked to quit)
         else:
             termios.tcsetattr(fd, termios.TCSADRAIN, old)
-            sys.stdout.write("\x1b[?1003l\x1b[?1004l\x1b[?1006l\x1b[?25h\x1b[?1049l"); sys.stdout.flush()
+            form.flagged = False
+            sys.stdout.write("\x1b]1337;SetUserVar=music_viz_unsaved\x07\x1b]1337;SetUserVar=music_viz_opacity\x07\x1b]1337;SetUserVar=music_viz_form\x07\x1b[?1003l\x1b[?1004l\x1b[?1006l\x1b[?25h\x1b[?1049l"); sys.stdout.flush()
     try:
         screen(True)
         while code is None:
@@ -1033,10 +1185,12 @@ def run():
                 if e[0] == "key": form.hover = None; code = form.key(e[1])      # (the keyboard: no underline until the mouse moves)
                 elif not e[4]:
                     if form.picker: form.picker.held = None
+                    form.drop()
                 else:
                     b, x, y = e[1], e[2], e[3]
                     if b == 32:
                         if form.picker: form.picker.drag(x, y); form.picked(None)
+                        else: dirty = form.drag_source(x, y) or dirty
                     elif b in (64, 65): form.scroll(-1 if b == 64 else 1)
                     elif b == 0: code = form.click(x, y, b)
                     elif b == 2: code = form.right_click(x, y)
@@ -1047,6 +1201,7 @@ def run():
         if code != 10: form.end_preview()
         form.retitle(TITLE)
         screen(False)
+        if code == 11: sys.stdout.write("\x1b]1337;SetUserVar=music_viz_quit=MQ==\x07"); sys.stdout.flush(); time.sleep(0.5)      # saved: the panel closes
     return code
 
 def ensure():

@@ -133,7 +133,8 @@ class Picker:
                 self.leave_hex()
                 if k in ("up", "down"): return None
             else: return self.edit_hex(k)
-        if k in ("esc", "delete", "backspace"): return "cancel"
+        if k in ("esc", "delete"): return "cancel"
+        if k == "backspace": return None              # (only for rubbing out in the hex box)
         if self.on:
             n = BUTTONS.index(self.on)
             if k in ("enter", " "): return self.on
@@ -222,6 +223,6 @@ class Picker:
         out.append(f"\x1b[{y + 2};{x + 1}H{keys_bar(M, keys, W + 2)}\x1b[K")
         if self.cursor is not None: keys = " \u2190\u2192: move  Enter: done  Esc: back "
         out[-1] = f"\x1b[{y + 2};{x + 1}H{keys_bar(M, keys, W + 2)}\x1b[K"
-        more = "Type or erase the hex code" if self.cursor is not None else "Esc, Del, Bksp, right click: cancel"
+        more = "Type or erase the hex code" if self.cursor is not None else "Esc/Del/right click outside: cancel"
         out.append(f"\x1b[{y + 3};{x + 1}H{keys_bar(M, more, W + 2)}\x1b[K")
         return "".join(out)
