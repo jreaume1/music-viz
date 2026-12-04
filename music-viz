@@ -17,7 +17,7 @@ declare -A c=([width]=1008 [height]=490 [font]="FiraCode Nerd Font" [font_size]=
   [background]=#202020 [foreground]=#dddddd [main_color]=#ff5ef1 [accent_color]=#5ef1ff [dim_color]=#78788c
   [off_color]=#626271 [bar_colors]="#5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a"
   [label_colors]="#bd5eff #5ef1ff" [hint_color]=#bd5eff [album_color]=#5ea1ff [playlist_color]=#8a6bff [theme]=default [browser]=default [hints]=on
-  [sources]="" [brand_colors]=on)
+  [sources]="" [brand_colors]=on [start_terminal]=off [pin]=off)
 declare -A def=(); for k in "${!c[@]}"; do def[$k]=${c[$k]}; done      # (for --themes)
 LOOK=" font font_size opacity background foreground main_color accent_color dim_color off_color bar_colors label_colors hint_color album_color playlist_color "
 hex='#[0-9A-Fa-f]{6}'
@@ -28,7 +28,8 @@ valid() {   # $1=key $2=value
     opacity)      [[ $2 =~ ^(0([.][0-9]+)?|1([.]0+)?)$ ]] ;;
     font)         [[ -n $2 ]] ;;
     theme)        [[ $2 =~ ^[A-Za-z0-9_-]+$ ]] ;;
-    hints|brand_colors) [[ $2 =~ ^(on|off)$ ]] ;;
+    hints|brand_colors|start_terminal) [[ $2 =~ ^(on|off)$ ]] ;;
+    pin)          [[ $2 =~ ^(off|top-left|top-right|center|bottom-left|bottom-right)$ ]] ;;
     sources)      [[ $2 =~ ^[a-z0-9][a-z0-9_-]*([[:space:]]+[a-z0-9][a-z0-9_-]*)*$ ]] ;;
     browser)      [[ $2 =~ ^(default|auto|firefox|librewolf|zen|chrome|chromium|brave|edge|vivaldi|opera|safari|arc)$ ]] ;;
     bar_colors)   [[ $2 =~ ^$hex(\ +$hex){5}$ ]] ;;
@@ -54,6 +55,9 @@ theme_file() {   # $1=name -> path of the theme, or fails
 theme_names() {
   local d f; for d in "${themedirs[@]}"; do for f in "$d"/*.theme; do [[ -f $f ]] && f=${f##*/} && echo "${f%.theme}"; done; done | sort -u; }
 
+# --preview <file>: the running panel in that file's settings, without keeping any of it (settings.py, unsaved changes)
+preview=""
+[[ ${1-} == --preview && -f ${2-} ]] && { preview=1; conf=$2; shift 2; }
 declare -A mine=() theme=()
 [[ -f $conf ]] && load "$conf" mine ""
 pick="" set=""      # --theme on the command line; --set-theme: the panel's theme button
@@ -121,14 +125,17 @@ colors() {
   for i in "${!bars[@]}"; do edit+=(-e "s/^gradient_color_$((i + 1)) = .*/gradient_color_$((i + 1)) = '${bars[i]}'/"); done
   sed "${edit[@]}" "$share/cava.conf" > "$MUSICVIZ_CAVA.tmp" && mv "$MUSICVIZ_CAVA.tmp" "$MUSICVIZ_CAVA"
   for v in MAIN ACCENT DIM OFF HINT ALBUM PLAYLIST LABEL VOLBAR SEEKBAR CAVA THEME; do v=MUSICVIZ_$v; printf '%s=%s\n' "$v" "${!v}"; done > "$cache/colors.tmp"
+  # (these too, so that a preview from the settings shows them)
+  printf 'MUSICVIZ_SOURCES=%s\nMUSICVIZ_BRAND=%s\nMUSICVIZ_HINTS=%s\n' "${c[sources]}" "${c[brand_colors]}" "${c[hints]}" >> "$cache/colors.tmp"
   mv "$cache/colors.tmp" "$cache/colors"      # last: the scripts take it from here
 }
 colors
-if [[ -n $set ]]; then      # the running panel: kitty's own colors too (with remote control; else from the next start)
+if [[ -n $set$preview ]]; then      # the running panel: kitty's own colors too (with remote control; else from the next start)
   if [[ -n ${KITTY_LISTEN_ON-} ]]; then
     kitten @ --to "$KITTY_LISTEN_ON" set-colors --all background="${c[background]}" foreground="${c[foreground]}" \
-      inactive_border_color="${c[background]}" >/dev/null
+      inactive_border_color="${c[background]}" tab_bar_background="${c[background]}" >/dev/null      # (else the bar keeps the old one)
     kitten @ --to "$KITTY_LISTEN_ON" set-background-opacity --all "${c[opacity]}" >/dev/null
+    [[ -z $preview ]] || kitten @ --to "$KITTY_LISTEN_ON" set-font-size --all "${c[font_size]}" >/dev/null
   fi
   exit 0
 fi
@@ -143,9 +150,28 @@ export MUSICVIZ_SHARE=$share               # (where sources.py finds the built-i
 # KDE Plasma: the panel gets its pop-out button, and always starts and ends put back
 export MUSICVIZ_POP=""
 if [[ ${XDG_CURRENT_DESKTOP-} == *KDE* ]] && command -v busctl >/dev/null; then MUSICVIZ_POP=1; python3 -I "$share/pin.py" home; fi
+# The Pin setting: KWin's window rule for that place, made again when it or the size changes. Off takes away a rule the
+# setting made, and leaves one from music-viz --pin alone
+if [[ -n $MUSICVIZ_POP ]]; then
+  pinned="${c[pin]} ${c[width]} ${c[height]}"; had=""; [[ -f $cache/pin-setting ]] && read -r had < "$cache/pin-setting"
+  if [[ ${c[pin]} == off ]]; then [[ -n $had ]] && { python3 -I "$share/pin.py" unpin; rm -f "$cache/pin-setting"; }
+  elif [[ $had != "$pinned" ]]; then
+    python3 -I "$share/pin.py" pin "${c[pin]}" "${c[width]}" "${c[height]}" && { mkdir -p "$cache"; printf '%s\n' "$pinned" > "$cache/pin-setting"; }
+  fi
+fi
+# The Pin setting on macOS: the place mac/pin.py keeps, written when the setting changes. Off takes away one the setting
+# made, and leaves one from music-viz --pin alone
+if [[ $OSTYPE == darwin* ]]; then
+  pinfile=${XDG_CONFIG_HOME:-$HOME/.config}/music-viz/pin; had=""; [[ -f $cache/pin-setting ]] && read -r had < "$cache/pin-setting"
+  if [[ ${c[pin]} == off ]]; then [[ -n $had ]] && rm -f "$pinfile" "$cache/pin-setting"
+  elif [[ $had != "${c[pin]}" ]]; then
+    mkdir -p "${pinfile%/*}" "$cache"; printf '%s\n' "${c[pin]}" > "$pinfile"; printf '%s\n' "${c[pin]}" > "$cache/pin-setting"
+  fi
+fi
 panel=()      # macOS: pinned with --pin, it's a kitty panel on the desktop (mac/pin.py)
 [[ $OSTYPE == darwin* ]] && mapfile -t panel < <(python3 -I "$share/mac/pin.py" panel "${c[width]}" "${c[height]}")
 export MUSICVIZ_PINNED=""
+export MUSICVIZ_START_TERMINAL=${c[start_terminal]}      # (for mac/panel.sh: panels read no session files)
 ((${#panel[@]})) && MUSICVIZ_POP=1 MUSICVIZ_PINNED=1
 relay=""
 if ! curl -fs --max-time 0.5 http://127.0.0.1:8974/alive >/dev/null; then
@@ -157,6 +183,10 @@ if [[ -n ${XDG_RUNTIME_DIR-} ]]; then remote=(-o allow_remote_control=socket-onl
 session=$share/session.conf os=(--class pinned-music)      # (kitty on macOS has no window classes)
 if [[ $share != /usr/share/music-viz ]]; then      # run from where it was cloned to (macOS)
   s=$(<"$session"); printf '%s\n' "${s//\/usr\/share\/music-viz/"$share"}" > "$cache/session.conf"; session=$cache/session.conf
+fi
+if [[ ${c[start_terminal]} == on ]]; then      # a terminal tab after the player's, and shown: the same session and that
+  mkdir -p "$cache"
+  { cat "$session"; printf '\nnew_tab terminal\ncd %s\nlaunch\nfocus\n' "$HOME"; } > "$cache/session-terminal.conf" && session=$cache/session-terminal.conf
 fi
 [[ $OSTYPE == darwin* ]] && os=(-o macos_quit_when_last_window_closed=yes -o "env=PATH=$PATH")
 look=(-o font_family="${c[font]}" -o font_size="${c[font_size]}"
@@ -174,7 +204,10 @@ look=(-o font_family="${c[font]}" -o font_size="${c[font_size]}"
   -o "mouse_map=shift+left triplepress grabbed no_op"
   -o window_border_width=0 -o draw_minimal_borders=yes -o active_border_color=none
   -o inactive_border_color="${c[background]}" -o window_padding_width=6 -o confirm_os_window_close=0
-  -o tab_bar_align=center -o tab_bar_style=separator -o 'tab_separator="    "' -o 'tab_title_template= {title:^22} '
-  -o drag_threshold=0)
+  -o tab_bar_align=center -o tab_bar_style=separator -o 'tab_separator="    "' -o 'tab_title_template= {title.center(22).replace("(unsaved)", f"{fmt.bold}{fmt.fg._d00000}(unsaved){fmt.fg.tab}{fmt.nobold}")} '
+  -o drag_threshold=0
+  -o "mouse_map=shift+left press ungrabbed mouse_selection normal"
+  -o "watcher=$share/tabguard.py"
+  -o "map ctrl+shift+t launch --type=tab --tab-title terminal --cwd=$HOME")
 if ((${#panel[@]})); then kitten panel "${remote[@]}" "${os[@]}" "${panel[@]}" "${look[@]}" -o enabled_layouts=splits,stack "$share/mac/panel.sh"
 else kitty "${remote[@]}" "${os[@]}" --title "Needle Drop" "${look[@]}" --session "$session"; fi

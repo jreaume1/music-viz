@@ -7,11 +7,15 @@ IFS=$'\t' read -r _ BNAME BICON BPLAYER < <(python3 -I "$DIR/browser.py" which 2
 BNAME=${BNAME:-Browser} BICON=${BICON:-$'\uf0ac'} BPLAYER=${BPLAYER%%.*}
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz; mkdir -p "$CACHE"
 B=$'\e[1m'; R=$'\e[0m'
-PAUSE_IDLE=15      # seconds paused before the panel falls back to the "Nothing playing" view
+PAUSE_IDLE=5       # seconds paused before the panel falls back to the "Nothing playing" view
+HINT_AFTER=5       # seconds the browser script or the Spotify extension has to be missing before the hint about it
 TX=18 CTRL=8                                  # text column; row of the volume, controls and progress bar (see fit)
 # no line wrapping: a row too long for the pane is cut off at its edge, instead of going on at the start of the next
 # row, or on the last row scrolling the whole panel up (and leaving rows drawn before above the new ones)
-printf '\e[?25l\e[?7l\e[2J'; trap 'printf "\e[?25h\e[?7h"; clear_img; clear_bar' EXIT
+# Ctrl+C, Ctrl+Z, Ctrl+\ and Ctrl+S in this half are plain keys: they can't stop or freeze the panel
+stty -isig -ixon 2>/dev/null
+# on the alternate screen: it keeps no history, so the wheel can't scroll the panel away (terminal tabs keep theirs)
+printf '\e[?1049h\e[?25l\e[?7l\e[2J'; trap 'printf "\e[?25h\e[?7h\e[?1049l"; clear_img; clear_bar' EXIT
 REC_ID=7001 BAR_ID=7002 SEEK_ID=7003                       # kitty image ids: the record and the volume bar (panel-mouse.py)
 clear_img() { printf '\e_Ga=d,d=I,i=%d,q=2\e\\' $REC_ID; sent=""; }
 wipe() {   # the pane empty, but for the record's picture: kitty keeps that (\e[2J would throw it away), to put it where it goes
@@ -43,24 +47,30 @@ theme
 # The music sources (sources.py): the buttons under "Nothing playing" (the sources setting), and the name, icon and brand
 # color of the source line under a track. S_ALL: every source known, the ones in the menu first
 declare -A S_NAME=() S_ICON=() S_COL=() S_ROW=() S_SITES=() S_PLAYERS=(); S_ALL=() S_MENU=()
+load_sources() {   # (again when the settings preview others)
+  local id nm ic col row sites players shown
+  S_NAME=() S_ICON=() S_COL=() S_ROW=() S_SITES=() S_PLAYERS=() S_ALL=() S_MENU=()
 while IFS=$'\x1f' read -r id nm ic col row sites players shown; do
   [[ -n $id ]] || continue
   S_ALL+=("$id"); S_NAME[$id]=$nm S_ICON[$id]=$ic S_COL[$id]=$col S_ROW[$id]=$row S_SITES[$id]=$sites S_PLAYERS[$id]=$players
   [[ $shown == 1 ]] && S_MENU+=("$id")
 done < <(python3 -I "$DIR/sources.py" list "${MUSICVIZ_SOURCES-}" 2>/dev/null)
 ((${#S_ALL[@]})) || S_MENU=(spotify soundcloud youtube elisa browser)      # (sources.py missing: as before)
+}
+load_sources
 brand() {   # REPLY: the color of source $1 (brand_colors = off, or none of its own: "")
   REPLY=""; [[ ${MUSICVIZ_BRAND:-on} != off && -n ${S_COL[$1]-} ]] && REPLY=$'\e[38;2;'${S_COL[$1]}m; return 0; }
 source_of() {   # REPLY: the source that $1 (a page, or "") playing in player $2 (playerctl's name, up to the first dot) is
   local id h host=""; [[ $1 =~ ^https?://([A-Za-z0-9.-]+) ]] && host=${BASH_REMATCH[1],,}
-  if [[ -n $host ]]; then for id in "${S_ALL[@]}"; do for h in ${S_SITES[$id]}; do [[ $host == "$h" ]] && { REPLY=$id; return 0; }; done; done; fi
+  # the player first: the Spotify app gives its tracks as open.spotify.com pages, which are the web player's site
   for id in "${S_ALL[@]}"; do for h in ${S_PLAYERS[$id]}; do [[ $2 == "$h" ]] && { REPLY=$id; return 0; }; done; done
+  if [[ -n $host ]]; then for id in "${S_ALL[@]}"; do for h in ${S_SITES[$id]}; do [[ $host == "$h" ]] && { REPLY=$id; return 0; }; done; done; fi
   REPLY=""; }
 src_label() {   # REPLY: the icon and name on source $1's button
   local nm=${S_NAME[$1]-} ic=${S_ICON[$1]-}; [[ $1 == browser ]] && { nm=${nm:-$BNAME}; ic=${ic:-$BICON}; }
   REPLY="${ic:-$''} ${nm:-${1^}}"; }
 wake() { [[ -n ${NAP-} ]] && echo >&"$NAP"; }      # ends a nap at once (bash would carry on with it after the trap)
-redraw=1; trap 'redraw=1; wake' WINCH      # taken into fresh when a pass starts, so that a resize during one counts for the next
+redraw=1; trap 'show_ahead; redraw=1; wake' WINCH      # taken into fresh when a pass starts, so that a resize during one counts for the next
 poke=0; trap 'poke=1; wake' USR1           # musicviz-url.sh: the view changed, the icons show it at once
 nap() { read -r -t "$1" -u "$NAP" _; return 0; }      # waits like sleep, but a resize or a poke cuts it short
 woken() { ((redraw || poke)); }
@@ -68,6 +78,7 @@ woken() { ((redraw || poke)); }
 # where from the rows saved in $RUN, and keeps us off a bar being dragged with $RUN/drag-<vol|seek>.
 RUN=${XDG_RUNTIME_DIR:-/tmp}/music-viz-panel; mkdir -p -m 700 "$RUN"; rm -f "$RUN"/*; declare -A saved
 echo "$$" > "$RUN/pid"      # (see poke)
+tty > "$RUN/tty"            # (see prepare)
 mkfifo "$RUN/nap"; exec {NAP}<>"$RUN/nap"      # never written to: nap reads it
 echo "$PPID" > "$RUN/kitty"      # for the close icon
 touch "$RUN/colors-seen"      # $COLORS newer than this: a theme was picked
@@ -79,7 +90,7 @@ mouse_pid=""
 mouse_on() { [[ -n $mouse_pid ]] && kill -0 "$mouse_pid" 2>/dev/null && return
   python3 "$DIR/panel-mouse.py" "$RUN" "$TX" </dev/tty 2>>"$CACHE/mouse.log" 9>&- & mouse_pid=$!; }
 save() { [[ ${saved[$1]-} == "$2" ]] || { saved[$1]=$2; printf '%s' "$2" > "$RUN/$1"; }; }
-trap 'kill $mouse_pid $sk_pid 2>/dev/null; wait $mouse_pid 2>/dev/null; printf "\e[?1003l\e[?1002l\e[?1016l\e[?25h\e[?7h"; clear_img; clear_bar; seek_on=1; clear_seek' EXIT
+trap 'kill $mouse_pid $sk_pid 2>/dev/null; wait $mouse_pid 2>/dev/null; printf "\e[?1003l\e[?1002l\e[?1016l\e[?25h\e[?7h\e[?1049l"; clear_img; clear_bar; seek_on=1; clear_seek' EXIT
 shown=""                                        # what image is currently placed
 
 # OSC 8 hyperlink: clickable in kitty. $1=url $2=visible text
@@ -142,6 +153,7 @@ idle_ctl() { IDLE_CTL=""; ((SB)) && IDLE_CTL+="${C} $(link musicviz://spinback/ 
 barw() { bw=$((G - 6 - 2 * $1)); ((bw < 5)) && bw=5; SX=$((CX + $1 + 2)); }   # progress bar between the times, each $1 wide
 fit() {   # fits everything to the pane: record and text, progress bar, volume and buttons (text without a row left is dropped)
   local h g gap=0 n; h=$(tput lines); cols=$(tput cols); ((h < 4)) && h=4; PANE_H=$h
+  [[ -n ${AHEAD-} ]] && h=$AHEAD      # laid out for the height the pane is about to have (see prepare)
   BIG=$((cols >= 150 && h >= 18)); g=$((BIG ? 110 : 130))      # BIG: fullscreen, record above the text
   G=$((cols > g ? g : cols)); BX=$(((cols - G) / 2 + 1))      # the block it's all in, in the middle of a wide pane
   if ((BIG)); then gap=1; IMG_H=$((h - 11 > 16 ? 16 : h - 11))
@@ -188,7 +200,7 @@ icon_row() {   # top right: view toggles, pop out / put back, settings, close wh
   local i=() view c
 
   if [[ -n ${KITTY_LISTEN_ON-} ]]; then
-    view=$(cat "$RUN/view" 2>/dev/null)
+    view=$(cat "$RUN/view" 2>/dev/null); [[ -n ${AHEAD-} ]] && view=$AHEAD_VIEW
 
     # Player-only: vinyl record
     c=$M
@@ -209,6 +221,7 @@ icon_row() {   # top right: view toggles, pop out / put back, settings, close wh
     fi
   fi
 
+  [[ -n ${KITTY_LISTEN_ON-} ]] && i+=("$M$(link musicviz://term/new $'\uf120')")      # a terminal, in a new tab
   i+=("$M$(link musicviz://settings/panel $'\uf013')")
   [[ -n ${MUSICVIZ_POP-} && ! -e $RUN/popped ]] && ((PINNED)) &&
     i+=("$M$(link musicviz://pop/close $'\uf00d')")
@@ -359,7 +372,21 @@ repaint() {   # resized: it all where it goes now, from what the last pass found
     2) idle_paint ;;
   esac; }
 fresh_view() { printf '\e[?2026h'; wipe; fit; repaint; icon_row; printf '\e[?2026l'; }      # (kitty shows it all at once)
+# A view switch changes this pane's height: kitty would show the old drawing cut off, its pictures moved, until the new
+# one is made. So that's made first, for the height and view musicviz-url.sh says, into a file it prints right after
+AHEAD="" AHEAD_VIEW="" FRAME_H=""
+show_ahead() {   # the pane has the height it was made for: printed at once (here, so it never mixes with a redraw)
+  [[ -n ${FRAME_H-} && -s $RUN/frame ]] || return 0
+  local s; s=$(stty size </dev/tty 2>/dev/null)
+  [[ ${s% *} == "$FRAME_H" ]] && { cat "$RUN/frame" >/dev/tty; FRAME_H=""; }
+  return 0; }
+prepare() {
+  [[ -e $RUN/ahead && ! -e $RUN/ahead-done ]] || return 0
+  read -r AHEAD AHEAD_VIEW < "$RUN/ahead"
+  [[ $AHEAD =~ ^[0-9]+$ ]] && ((painted)) && { fresh_view > "$RUN/frame"; FRAME_H=$AHEAD; }
+  AHEAD=""; : > "$RUN/ahead-done"; }
 catchup() {   # resized while a pass asks the players: drawn now, not after it (which then draws in the new place)
+  prepare
   ((redraw && painted)) || return 0
   redraw=0; fresh_view; }
 secs() { REPLY=""; [[ -n $1 ]] && printf -v REPLY '%d.%06d' $(($1 / 1000000)) $(($1 % 1000000)); }
@@ -369,41 +396,12 @@ look() {   # the record to show for now: $img
   elif [[ -f $IDLE/still.png ]]; then img=$IDLE/still.png      # being made: the empty one meanwhile
   else img=""; fi; }
 # Last SoundCloud track, remembered across browser restarts (one field per line)
-SC_LAST=$CACHE/sc-last SC_LOAD=$CACHE/sc-load; sc_saved=""
-sc_last_view() {   # after the SoundCloud button is clicked: show the last track, paused
-  [[ -f $SC_LOAD && -s $SC_LAST ]] || return 1
-  # only while SoundCloud is on its way: 30 s at most, not as long as the browser is open (that kept it there, and
-  # brought it back whenever a tab closed with nothing playing)
-  if (( EPOCHSECONDS - $(stat -c %Y "$SC_LOAD") > 30 )); then rm -f "$SC_LOAD"; return 1; fi
-  local f t a al tu au alu r d bw k
-  mapfile -t f < "$SC_LAST"
-  t=${f[0]} a=${f[1]} al=${f[2]} tu=${f[3]} au=${f[4]} alu=${f[5]} r=${f[6]} d=${f[7]}
-  widest "$t" "$a" "$al" "SoundCloud · last played" "12345678901234567890"; beside "$REPLY"
-  place "$( [[ -f $r/still.png ]] && echo "$r/still.png")"
-  nav() { [[ -n $2 ]] && printf 'musicviz://scnav/firefox?cmd=%s&url=%s&hint=soundcloud' "$(urlenc "$1")" "$(urlenc "$2")"; }
-  for k in 1 2 3 4; do
-    row 2 "${M}${B}$(link "$(nav track "$tu")" $''"  $(scroll "$t" $((w-3)))")${R}"
-    if [[ -n $a ]]; then row 3 "${C}$(link "$(nav artist "$au")" $''"  $(scroll "$a" $((w-3)))")${R}"
-    else row 3 "${C}"$''"  ${D}"$'—'"${R}"; fi
-    if [[ -n $al ]]; then row 4 "${AL}$(link "$(nav "go:${alu#https://soundcloud.com}" "$alu")" $''"  $(scroll "$al" $((w-3)))")${R}"
-    else row 4 "${AL}"$''"  ${D}"$'—'"${R}"; fi
-    nap 0.25; tick=$((tick + 1)); woken && break
-  done
-  brand soundcloud; row 5 "${REPLY:-$C}$(link "musicviz://focus/firefox?hint=soundcloud" $''"  SoundCloud · last played")${R}"
-  local id more=""      # the other streaming buttons (the sources setting), to go somewhere else instead
-  for id in "${S_MENU[@]}"; do [[ $id != soundcloud && ${S_ROW[$id]-} != apps ]] || continue
-    brand "$id"; more+="${more:+    }${REPLY:-$C}"; src_label "$id"; more+=$(link "musicviz://launch/$id" "$REPLY"); done
-  row 6 "${D}"$'\uf144'"  $more${R}"
-  volrow ""
-  local total="-:--"; [[ $d =~ ^[0-9]+$ ]] && total=$(fmt "$d")
-  barw ${#total}
-  ctl "$IDLE_CTL" "${D}$(printf '%*s' ${#total} 0:00)  $(printf '─%.0s' $(seq 1 $bw))  ${total}${R}"
-}
-
+SC_LAST=$CACHE/sc-last; sc_saved=""
 while :; do
   mouse_on
-  if [[ $COLORS -nt $RUN/colors-seen ]]; then touch "$RUN/colors-seen"; theme new; saved=(); redraw=1; fi      # all in the new colors
+  if [[ $COLORS -nt $RUN/colors-seen ]]; then touch "$RUN/colors-seen"; theme new; load_sources; saved=(); redraw=1; fi      # all in the new colors
   ((fresh = redraw, redraw = 0, poke = 0))
+  prepare
   # resized (a view shown alone, or both again), or a theme: laid out anew, and the track drawn there at once from what
   # this pass knew, in one go (kitty shows it all together), before it looks at the players again
   ((fresh)) && fresh_view
@@ -431,7 +429,6 @@ while :; do
   fi
   if [[ -z $p || -z $title ]]; then
     save now ""; clear_seek; painted=0
-    sc_last_view && { save empty ""; continue; }
     # idle: plain still record + friendly message + clickable list of open players
     idle=$IDLE
     if [[ ! -f $idle/still.png && ! -f $idle/.building ]]; then
@@ -493,7 +490,6 @@ while :; do
   save empty ""; catchup
   heard_seeks; heard=""
   st=$(playerctl -p "$p" status 2>/dev/null)
-  [[ $st == Playing ]] && rm -f "$SC_LOAD"
   [[ $st == Playing && $p != "$last_p" ]] && { last_p=$p; printf '%s\n' "$p" > "$LAST"; }
   artist=$(playerctl -p "$p" metadata artist 2>/dev/null)
   album=$(playerctl -p "$p" metadata album 2>/dev/null)
@@ -768,7 +764,7 @@ while :; do
       fi
     fi
   fi
-  if [[ $sname == SoundCloud && $st == Playing ]] && ((!generic)); then   # remember it (see sc_last_view)
+  if [[ $sname == SoundCloud && $st == Playing ]] && ((!generic)); then   # remember it (the SoundCloud button opens its page, musicviz-url.sh)
     sc_now=$(printf '%s\n' "$title" "$artist" "$album" "$sc_track" "$sc_au" "$sc_alb_url" "$rec" "$sc_dur")
     if [[ $sc_now != "$sc_saved" ]]; then
       printf '%s\n' "$sc_now" > "$SC_LAST.tmp" && mv "$SC_LAST.tmp" "$SC_LAST"; sc_saved=$sc_now; fi
@@ -839,7 +835,9 @@ while :; do
       need=Spicetify; what="Spotify extension"; help="musicviz://help/$p?page=spotify"
     fi
   fi
-  if [[ -n $need ]]; then
+  # only once it has been missing a while: just after a (re)start, the script hasn't found the panel again yet
+  if [[ -z $need ]]; then need_since=""; elif [[ -z ${need_since-} || $need != "$need_was" ]]; then need_since=$SECONDS need_was=$need; fi
+  if [[ -n $need ]] && ((SECONDS - need_since >= HINT_AFTER)); then
     hint_txt="Add $need + $what ›"      # (widest adds the icon)
     hint="${H}$(link "$help" $'\uf05a'"  Add $need + $what ›")${R}"      # (all of it in the hints' color, hint_color)
   fi

@@ -10,7 +10,7 @@ run=${XDG_RUNTIME_DIR:-/tmp}/music-viz-panel
 if [[ ${1-} != --in-tab ]]; then
   if [[ -n ${KITTY_LISTEN_ON-} ]]; then
     # already open (the gear clicked again): back to that tab, not another one
-    kitten @ --to "$KITTY_LISTEN_ON" focus-tab --match 'title:^music-viz\ssettings$' >/dev/null 2>&1 && exit 0
+    kitten @ --to "$KITTY_LISTEN_ON" focus-tab --match 'title:^(music-viz\ssettings|settings\s\(unsaved\))$' >/dev/null 2>&1 && exit 0
     kitten @ --to "$KITTY_LISTEN_ON" launch --type=tab --tab-title "music-viz settings" \
       "$D/settings.sh" --in-tab >/dev/null 2>&1 && exit 0
   fi
@@ -19,32 +19,7 @@ if [[ ${1-} != --in-tab ]]; then
 fi
 
 python3 -I "$D/settings.py"; code=$?
-case $code in
-  10) ;;                  # saved: restart (below)
-  12) ;;                  # edit the file by hand (below)
-  *) exit 0 ;;            # saved without a restart, or nothing to save
-esac
-if ((code == 12)); then
-python3 -I "$D/settings.py" --ensure
-editor=${VISUAL:-${EDITOR:-}}
-if [[ -z $editor ]]; then for e in nano micro vim vi; do command -v "$e" >/dev/null && { editor=$e; break; }; done; fi
-before=$(cksum < "$conf")
-while :; do
-  $editor "$conf"
-  [[ $(cksum < "$conf") == "$before" ]] && exit 0      # nothing changed: back to the panel
-  # what music-viz would say about it at its next start (--themes reads the config too)
-  problems=$(bash "${MUSICVIZ_LAUNCHER:-music-viz}" --themes 2>&1 >/dev/null)
-  clear
-  if [[ -n $problems ]]; then
-    printf '%s\n\nThese settings are left at their defaults. e: edit again, r: restart anyway, anything else: later\n' "$problems"
-  else printf 'Saved. Restart the panel now so the changes count? [Y/n] '; fi
-  read -rn1 k; echo
-  [[ -n $problems && $k == [eE] ]] && continue
-  [[ -n $problems && $k != [rR] ]] && exit 0
-  [[ -z $problems && $k == [nN] ]] && exit 0
-  break
-done
-fi
+((code == 10)) || exit 0      # left without restarting
 
 # restart: close this panel, wait until it and its launcher have ended (they take the relay with them), start it again
 kitty=$(cat "$run/kitty" 2>/dev/null); launcher=$(ps -o ppid= -p "$kitty" 2>/dev/null | tr -d ' ')

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         music-viz
 // @namespace    music-viz.local
-// @version      2.1
+// @version      2.3
 // @description  Connects the music-viz panel to YouTube, YouTube Music and SoundCloud: its volume bar becomes the page's own volume, SoundCloud pages it links to open in the playing tab without stopping the music, and it shows how far a YouTube video or SoundCloud song is, the playlist you play from and when a SoundCloud ad plays. Idle until something plays; only talks to this computer.
 // @match        https://www.youtube.com/*
 // @match        https://music.youtube.com/*
@@ -171,7 +171,15 @@
       const a = document.createElement('a');
       a.href = path; a.className = 'sc-link-primary'; a.style.display = 'none';
       ($('.playbackSoundBadge') || document.body).appendChild(a);
-      a.click(); a.remove();
+      toTop(a); a.click(); a.remove();
+    }
+    // a link to the page that's already open changes nothing there: to its top instead. At once, not smoothly (a tab
+    // still in the background doesn't animate), and again after SoundCloud has handled the click
+    function toTop(a) {
+      const bare = (p) => decodeURI(p).replace(/\/+$/, '').toLowerCase();
+      if (bare(a.pathname) !== bare(location.pathname)) return;
+      const up = () => { document.documentElement.scrollTop = 0; document.body.scrollTop = 0; };
+      for (const ms of [0, 300, 1000]) setTimeout(up, ms);
     }
     function poll() {
       if (!$('.playbackSoundBadge') || !links.track()) return setTimeout(poll, 1000);
@@ -181,7 +189,7 @@
         onload: (r) => {
           const cmd = (r.responseText || '').trim();
           if (cmd.startsWith('go:/')) go(cmd.slice(3));
-          else { const a = links[cmd] && links[cmd](); if (a) a.click(); }
+          else { const a = links[cmd] && links[cmd](); if (a) { toTop(a); a.click(); } }
           setTimeout(poll, 400);
         },
         onerror: () => setTimeout(poll, 3000),

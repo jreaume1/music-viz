@@ -526,6 +526,9 @@ def main():
             for k in KEY.findall(data) or [k for k in (data,) if k in (b"\r", b"\n", b"\x1b")]:
                 try: KEYS.sendto(k, VISUALIZER)
                 except OSError: pass
+            if data in (b"\t", b"\x1b[Z") and os.environ.get("KITTY_LISTEN_ON"):      # Tab, Shift+Tab: the other open tab
+                subprocess.Popen(["kitten", "@", "--to", os.environ["KITTY_LISTEN_ON"], "action", "next_tab" if data == b"\t" else "previous_tab"],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if data == b" ":                               # play or pause
                 now = record.deck.now(); player = now[0] if now else ""
                 try: player = player or open(os.path.join(RUN, "last"), encoding="utf-8").read()      # nothing playing: the last one

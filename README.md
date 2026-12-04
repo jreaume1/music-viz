@@ -17,7 +17,7 @@ This is the `macos` branch. The Linux version is on [`main`](https://github.com/
 - **Comes in themes,** ten to pick from with the paintbrush under the visualizer, or your own. See [Themes](#themes).
 - **Takes you there:** click the title, artist, album or source to open its page or jump to the app that's playing.
 - **Shows the playlist** you're playing from on Spotify, SoundCloud or YouTube, with a link to it. See [Playlists](#playlists).
-- **Remembers what played last.** Pausing keeps that app on the panel for 15 seconds, even if other players are paused too. Then it shows "Nothing playing".
+- **Remembers what played last.** Pausing keeps that app on the panel for 5 seconds, even if other players are paused too. Then it shows "Nothing playing".
 - **Pins to your desktop** below your windows, and pops out into an ordinary window. See [Pin it to your desktop](#pin-it-to-your-desktop).
 - **Stays useful when nothing is playing,** with an empty record and buttons for Spotify, SoundCloud, YouTube, Music and your browser (your default one, or the one in your [config](#customize)).
 - **Recognizes ads** where it can, and dims skip and seek while they play.
@@ -181,7 +181,7 @@ The Spotify, SoundCloud and YouTube buttons on the empty panel look for a tab of
 
 ## Sources
 
-The buttons under "Nothing playing" are the `sources` setting: names of sources, in order, separated by spaces. The default is `spotify soundcloud youtube music browser` (`music` is the Music app). Streaming sources go in the first row and apps in the second. An app that isn't installed is left out on its own, such as Music if it isn't there.
+The buttons under "Nothing playing" are the `sources` setting (in Settings, a list where you add, remove and reorder them): names of sources, in order, separated by spaces. The default is `spotify soundcloud youtube music browser` (`music` is the Music app). Streaming sources go in the first row and apps in the second. An app that isn't installed is left out on its own, such as Music if it isn't there.
 
 Each source has a brand color, used for its button and for the source line under a playing track: green for Spotify, orange for SoundCloud, red for YouTube. `brand_colors = off` uses the theme's accent color for all of them instead.
 
@@ -229,15 +229,16 @@ Click the **gear** at the panel's top right to open the settings screen, in the 
 - **Numbers and colors** are boxes to type in. A typing mistake is explained in red, and the setting keeps its old value.
 - **Colors** show the theme's own while you haven't set them. Clear one (Backspace, or a right click) to go back to the theme's.
 - **A right click** backs out of the setting you are changing: it closes an open box or stops typing. It never leaves the settings; Esc or **Cancel** does that.
-- **Save and restart** saves and restarts the panel, so the changes count right away. **Save** keeps them for the next start, and **Edit the file** opens the settings file in a text editor instead.
+- **Save** saves, then asks whether to restart the panel so the changes count right away (no: they count from the next start). **Edit the file** opens the settings file in a text editor, and brings you back when you close it. **Reset to defaults** puts every setting back (save to keep that); your own themes stay.
 
-Use the mouse, or the arrow keys, Tab, Enter and Esc.
+Use the mouse, or the arrow keys, Enter and Esc. Tab switches between the open tabs: while another tab is shown, it takes on your unsaved changes as far as it can without a restart, and the settings tab is named "settings (unsaved)".
 
 The settings go in `~/.config/music-viz/config`, a text file with every setting explained, which you can also edit by hand. Restart `music-viz` after that. A setting left at its default is written with a `#` in front of it, so it follows the default (and for colors, the theme).
 
 | Setting | Default | What it changes |
 |---|---|---|
 | `width`, `height` | `1008`, `490` | Window size in pixels |
+| `pin` | `off` | `top-left`, `top-right`, `center`, `bottom-left` or `bottom-right` [pins the panel](#pin-it-to-your-desktop) there, and `off` removes a pin made this way |
 | `theme` | `default` | The colors, see [Themes](#themes) |
 | `hints` | `on` | `off` hides the lines suggesting the [browser script](#soundcloud-and-youtube) and the [Spotify extension](#spotify) |
 | `sources` | `spotify soundcloud youtube elisa browser` | The buttons under "Nothing playing", see [Sources](#sources) |
@@ -289,7 +290,9 @@ music-viz --theme nord          # start with one, over the colors in your config
 
 Or put `theme = nord` in your config.
 
-**Make your own** in `~/.config/music-viz/themes/<name>.theme`. It takes the look settings from the table above (all but `width`, `height` and `theme`), and anything it leaves out stays the default. The first comment line is its description in `--themes`. A theme of yours with the name of a built-in one replaces it. For example, `~/.config/music-viz/themes/midnight.theme`:
+**Make and share your own in Settings.** Click any color to pick it, then **Save as theme** and give it a name: it shows up in the theme menus. **Share theme** copies it to the clipboard as a short text, and **Import theme** takes in a text you copied. A theme made this way carries the colors, the font and the font size. A new font shows after a restart, and has to be installed. That text is the theme file itself, so you can also send the file.
+
+**Or write one by hand** in `~/.config/music-viz/themes/<name>.theme`. It takes the look settings from the table above (all but `width`, `height` and `theme`), and anything it leaves out stays the default. The first comment line is its description in `--themes`. A theme of yours with the name of a built-in one replaces it. For example, `~/.config/music-viz/themes/midnight.theme`:
 
 ```ini
 # Midnight: deep blue with a gold title
@@ -325,14 +328,14 @@ While the panel is pinned, the icon at its top right makes it an ordinary window
 | Volume bar | Change the volume. Grey and full when the panel can't change it, such as a browser without the [music-viz script](#soundcloud-and-youtube). Clicking a grey bar on YouTube or SoundCloud opens a page that explains why | 1% | 5% |
 | Title, artist, album, playlist, source, ⓘ hint | Click to open the page or jump to the playing app (it lights up under the mouse) | | |
 | Previous, play/pause, next | Click to control playback | | |
+| Terminal at the top right | Click to open a [terminal tab](#terminal-tabs) | | |
 | Gear at the top right, next to the cross | Click to [edit the settings](#customize) | | |
 | Icon at the top right (while pinned) | Click to [pop the panel out](#pop-it-out) or put it back | | |
 | Cross at the top right (while pinned) | Click to close the panel | | |
 | Arrows and the visualizer's name under it | Click the arrows to cycle, the name to open the menu | | |
 | Paintbrush under the visualizer | Click to [choose a theme](#themes) | | |
-| Corners under the visualizer | Click to show only the visualizer, or both again | | |
-| Chart at the top right | Click to hide the visualizer or show it again | | |
-| Corners at the top right (with the visualizer hidden) | Click to show only the visualizer | | |
+| Record at the top right | Click to show only the player, or both again | | |
+| Waveform at the top right | Click to show only the visualizer, or both again | | |
 
 Scrolling up goes forward or louder. Links light up when the mouse is over them: the title, artist and album, and the apps under "Nothing playing". A title, artist, album or playlist that doesn't fit slides back and forth. Clicking or scrolling on the visualizer itself does nothing, because a trackpad does both too easily.
 
@@ -349,9 +352,15 @@ Players can't play backwards or at other speeds, so the panel plays back audio i
 
 With nothing playing, the empty record can be scratched too, just for fun. It plays a made-up voice and changes nothing in your players.
 
+### Terminal tabs
+
+The panel starts on the player. With **Open terminal on startup** on in Settings (`start_terminal = on`), it starts with a terminal tab open and shown.
+
+The panel's window can hold terminals too. The terminal icon at the top right, or **Ctrl+Shift+T**, opens your shell in a new tab. **Right click** a tab for a menu to rename or delete it (a new name lasts until the panel restarts); a middle click deletes it, and so do `exit`, **Ctrl+D** and **Ctrl+Shift+Q** in a terminal. The **Needle Drop player** tab can be renamed but not deleted. While the panel is pinned, maximized or fullscreen, **Ctrl+Shift+N** and **Cmd+N** (kitty's new window) do nothing. Click a tab, or press Ctrl+Shift+Left or Right, to change tabs: in a terminal, Tab stays the shell's. Hold **Shift** while dragging to select text.
+
 ## Visualizers
 
-The bar under the visualizer has arrows to cycle, and clicking the name between them opens the menu, which lists them all. Right click or Escape closes it. The paintbrush after the arrows opens the [themes](#themes), and the button after that shows only the visualizer; the chart icon at the top right of the panel hides it. The panel starts with both, and remembers your choice.
+The bar under the visualizer has arrows to cycle, and clicking the name between them opens the menu, which lists them all. Right click or Escape closes it. The paintbrush after the arrows opens the [themes](#themes). The icons at the top right of the panel show only the player or only the visualizer. The panel starts with both. The panel remembers your choice.
 
 With the keyboard, click the panel first so it has the focus:
 
