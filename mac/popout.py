@@ -43,17 +43,18 @@ def home(boss, settings):
 
 @result_handler(no_ui=True)
 def handle_result(args, answer, target_window_id, boss):
-    from kitty.fast_data_types import add_timer, focus_os_window, set_os_window_pos, set_os_window_size
+    from kitty.fast_data_types import add_timer, focus_os_window, set_os_window_pos, set_os_window_size, toggle_fullscreen
     cmd, rest = args[1], args[2:]
     o = ours(boss)
     if o is None: return
     call = window(o)
     if cmd == "out":
-        x, y, w, h = map(int, rest)
+        x, y, w, h = map(int, rest[:4])
         boss.call_remote_control(None, ("detach-tab", "--match", "title:^nowplaying$"))
         o = ours(boss); call = window(o)
         if call: call(b"setStyleMask:", style(call) | RESIZABLE, types=(ctypes.c_ulong,))
         set_os_window_size(o, w, h); set_os_window_pos(o, x, y); focus_os_window(o, True)
+        if rest[4:] == ["full"]: toggle_fullscreen(o)
     elif cmd == "home":
         if call and style(call) & FULLSCREEN:       # leave fullscreen first (it takes a moment)
             call(b"toggleFullScreen:", None, types=(ctypes.c_void_p,))

@@ -26,10 +26,11 @@ NAME = 27                          # width of the name in the bar
 KEY = re.compile(rb"\x1b[\[O]([ABCD])")
 KEYS = {b"A": "up", b"B": "down", b"C": "right", b"D": "left"}
 RUNDIR = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+EXTRA = "-extra-" + os.environ["MUSICVIZ_EXTRA"] if os.environ.get("MUSICVIZ_EXTRA") else ""      # a player made in another window
 OPENER = os.path.join(HERE, "musicviz-url.sh")
 FRAME = b"\x1b[39;49m\x1b(B\x1b[m"                       # how ncurses ends each of cava's frames
 INPUTS = [0]                       # and the socket where panel-mouse.py passes on keys
-SOCKET = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "music-viz-visualizer.sock")
+SOCKET = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "music-viz-visualizer" + EXTRA + ".sock")
 BIT = ((1, 8), (2, 16), (4, 32), (64, 128))                # braille: value of the dot in row y, column x of a cell
 RUN = [[[sum(BIT[k][x] for k in range(a, b + 1)) for b in range(4)] for a in range(4)] for x in range(2)]
 NIB = [[sum(BIT[k][x] for k in range(4) if n >> k & 1) for n in range(16)] for x in range(2)]
@@ -383,7 +384,7 @@ def bar_at(cols):
 
 def state(name):
     """The first line of a file nowplaying.sh or musicviz-url.sh keeps."""
-    try: return open(os.path.join(RUNDIR, "music-viz-panel", name), encoding="utf-8").read().split("\n")[0]
+    try: return open(os.path.join(RUNDIR, "music-viz-panel" + EXTRA, name), encoding="utf-8").read().split("\n")[0]
     except (OSError, UnicodeDecodeError): return ""
 
 def view(what): ask("view/" + what)
@@ -396,7 +397,7 @@ def icons():
     ICONS.clear()
     if state("view") != "visualizer": return gone
     try:
-        row = open(os.path.join(RUNDIR, "music-viz-panel", "row1"), encoding="utf-8").read()
+        row = open(os.path.join(RUNDIR, "music-viz-panel" + EXTRA, "row1"), encoding="utf-8").read()
         x = int(state("geom").split()[5])          # where nowplaying.sh prints its rows (TX)
     except (OSError, UnicodeDecodeError, ValueError, IndexError): return ""
     out, url, color = [], "", DIM
@@ -410,11 +411,11 @@ def icons():
     return "".join(out) + "\x1b[0m"
 
 icons_seen = [None]
-def state_there(name): return os.path.exists(os.path.join(RUNDIR, "music-viz-panel", name))
+def state_there(name): return os.path.exists(os.path.join(RUNDIR, "music-viz-panel" + EXTRA, name))
 
 def mark(name, on):
     """Makes or removes one of those files (see musicviz-url.sh)."""
-    path = os.path.join(RUNDIR, "music-viz-panel", name)
+    path = os.path.join(RUNDIR, "music-viz-panel" + EXTRA, name)
     try:
         if on: open(path, "w").close()
         else: os.remove(path)
@@ -423,7 +424,7 @@ def mark(name, on):
 def icons_moved():
     """True when the view or the panel's top row changed since the last call: the icons are drawn again at once."""
     def at(name):
-        try: return os.stat(os.path.join(RUNDIR, "music-viz-panel", name)).st_mtime_ns
+        try: return os.stat(os.path.join(RUNDIR, "music-viz-panel" + EXTRA, name)).st_mtime_ns
         except OSError: return None
     now = tuple(at(n) for n in ("view", "row1", "geom"))
     if now == icons_seen[0]: return False
@@ -586,6 +587,7 @@ def over(text):
     return "\x1b7\x1b[?6l" + text + "\x1b8"
 
 SETTLE = 0.1      # seconds a new size of the pane has to last before cava takes it on
+RISE = 0.25       # and how long its bars then get to come up, out of sight
 
 def cava(i):
     """Runs cava until the mouse asks for something. It draws on a terminal of its own, a row shorter than the
@@ -605,6 +607,7 @@ def cava(i):
         drawn = 0.0; since = 0.0; want, moved = None, 0.0
         mark("cava-on", True)
         ahead, aim, held, began, seen = None, "", bytearray(), 0.0, 0.0      # the size and view it's about to have; cava's drawing for them
+        rising, until = None, 0.0      # after a resize: its drawing, held until the bars are up
         while True:
             got = select.select([a] + INPUTS, [], [], 0.005 if ahead else 0.03 if left or want else 0.2 if state("view") else 0.5)[0]
             if any(k in got for k in INPUTS):
@@ -647,10 +650,14 @@ def cava(i):
                     ahead, size, left = None, None, b""; mark("ahead-cava", False); mark("ahead-cava-done", False)
                 continue
             if v == "player" or (new, top) == size: want = None
-            elif want != (new, top): want, moved = (new, top), time.monotonic()
+            elif want != (new, top):
+                # what's there was drawn for the old size, and what cava draws until it has the new one would land all
+                # over: cleared, and nothing of it shown
+                want, moved, rising, left = (new, top), time.monotonic(), None, b""; write("\x1b[?2026h\x1b[0m\x1b[2J\x1b[?2026l")
             elif time.monotonic() - moved >= SETTLE:
                 size, want = want, None; place(a, new, top)
                 p.send_signal(signal.SIGWINCH); drawn = 0.0
+                rising, until = bytearray(), time.monotonic() + RISE
             data = b""
             if a in got:
                 try: data = os.read(a, 65536)
@@ -661,6 +668,11 @@ def cava(i):
                     except OSError: break
                     if not more: break
                     data += more
+            if want: continue                            # (for the old size)
+            if rising is not None:
+                rising += data
+                if time.monotonic() < until: continue
+                data, rising = bytes(rising), None; since = time.monotonic()      # the bars are up: shown all at once
             if not left: since = time.monotonic()
             data = left + data; end = data.rfind(FRAME)      # only whole frames: each ends with ncurses' reset
             if end >= 0: end += len(FRAME)

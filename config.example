@@ -26,6 +26,33 @@
 #start_terminal = off
 
 
+# ---- See-through and stacking -----------------------------------------------------------------------
+
+# Opacity pinned: The background opacity while the panel is pinned in its place: same (as Background
+# opacity), or 0 to 1. Left and Right, or - and +, change it.
+#opacity_pinned = same
+
+# Opacity popped out: The background opacity while the panel is popped out, and in windows of tabs
+# dragged out of it: same (as Background opacity), or 0 to 1. Left and Right, or - and +, change it.
+#opacity_popped = same
+
+# Opacity full screen: The background opacity while a window of the panel is full screen or
+# maximized: same, or 0 to 1.
+#opacity_full = same
+
+# Opacity in other tabs: The background opacity while the panel shows a terminal or the settings:
+# same, or 0 to 1.
+#opacity_tabs = same
+
+# Pinned panel stays: Where the pinned panel is among your other windows (KDE Plasma; counts after a
+# restart).
+#layer_pinned = below
+
+# Popped out stays: Where the panel is among your other windows while popped out (KDE Plasma; counts
+# from the next pop out).
+#layer_popped = above
+
+
 # ---- Browser ----------------------------------------------------------------------------------------
 
 # Browser: The browser the panel opens: the Browser, SoundCloud and YouTube buttons under "Nothing
@@ -45,7 +72,7 @@
 # click opens a list to add, remove and reorder them; in the file, names separated by spaces. Web
 # players you can add: spotify-web, apple-music, tidal, amazon-music, pandora, iheartradio. Your own
 # go in ~/.config/music-viz/sources.
-#sources = spotify soundcloud youtube music browser
+#sources = spotify soundcloud youtube elisa browser
 
 # Brand colors: Each source's button and the source under the track in its own color: green for
 # Spotify, orange for SoundCloud, red for YouTube. Off: in the theme's accent color, like the other

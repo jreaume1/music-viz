@@ -4,6 +4,8 @@
   pin.py toggle   pops the panel out, or puts it back:
                     pinned: the rule lets go of it, to move it around above everything; then it's pinned again
                     not pinned: an ordinary window, which is only kept above the others (no rule needed)
+  pin.py full     the pinned panel straight to fullscreen, popped out as it goes; unfull leaves that for popped out,
+                  pinback for pinned again
   pin.py under    lets other windows over the panel while it's popped out; pin.py over ends that
   pin.py home     puts it back if it's popped out (whenever the panel starts or ends)
 Written for Plasma 6.8 with one screen at 100% scale. Unknown: older Plasma versions, scaled
@@ -64,14 +66,14 @@ def call(*args):
 def reload():
     if call("/KWin", "org.kde.KWin", "reconfigure") is None: print("music-viz: log out and back in to apply it (couldn't reach KWin)")
 
-def script(body):
+def script(body, pause=0.5):
     """Runs a script in KWin, with w being the panel's window."""
     name = f"music-viz-{os.getpid()}"
     with tempfile.NamedTemporaryFile("w", suffix=".js") as f:
         f.write(f'for (const w of workspace.windowList()) if (w.resourceClass == "{WINDOW}") {{ {body} }}\n'); f.flush()
         n = call("/Scripting", "org.kde.kwin.Scripting", "loadScript", "ss", f.name, name)       # "i <number>"
         if not n: return
-        call(f"/Scripting/Script{n.split()[-1]}", "org.kde.kwin.Script", "run"); time.sleep(0.5)
+        call(f"/Scripting/Script{n.split()[-1]}", "org.kde.kwin.Script", "run"); time.sleep(pause)
         call("/Scripting", "org.kde.kwin.Scripting", "unloadScript", "s", name)
 
 def mark(popped):
@@ -112,6 +114,29 @@ def home(groups, g):
     mark(False)
     if g and out(g): change(groups, g, HELD)
 
+def full(groups, g):
+    """Fullscreen in one step from pinned: let go by the rule, and filling the screen at once (not popped out first,
+    where it would show on its way)."""
+    if g and not out(g): change(groups, g, FREE); mark(True)
+    script("w.fullScreen = true; w.noBorder = false; workspace.raiseWindow(w);", 0.1)
+
+def kept(g):
+    """The panel's pinned place and size, from its rule: x, y, width, height."""
+    d = dict(l.split("=", 1) for l in g[1] if "=" in l)
+    return tuple(int(v) for k in ("position", "size") for v in d[k].split(","))
+
+# Out of fullscreen in one move each: where it's going is said in the same script, so it doesn't stop somewhere between.
+def unfull(groups, g):      # popped out as its button leaves it: with a title bar, in the middle
+    _, _, wide, high = kept(g)
+    script("w.fullScreen = false; const s = workspace.clientArea(KWin.PlacementArea, w); "
+           f"w.frameGeometry = {{x: s.x + Math.round((s.width - {wide}) / 2), y: s.y + Math.round((s.height - {high}) / 2), width: {wide}, height: {high}}}; "
+           "w.noBorder = false; workspace.raiseWindow(w);", 0.1)
+
+def pinback(groups, g):     # straight back to being pinned
+    x, y, wide, high = kept(g)
+    script(f"w.fullScreen = false; w.noBorder = true; w.frameGeometry = {{x: {x}, y: {y}, width: {wide}, height: {high}}};", 0.1)
+    home(groups, g)
+
 def layer(groups, g, under):
     if under == os.path.exists(UNDER): return
     if under:
@@ -129,7 +154,7 @@ def main(args):
     if "KDE" not in os.environ.get("XDG_CURRENT_DESKTOP", ""): die("--pin, --unpin and --pop need KDE Plasma")
     groups = load(); ours = next((g for g in groups if g[0] == f"[{NAME}]"), None)
     if args[0] in ("under", "over"): return layer(groups, ours, args[0] == "under")
-    if args[0] in ("toggle", "home"): return (toggle if args[0] == "toggle" else home)(groups, ours)
+    if args[0] in (does := {"toggle": toggle, "home": home, "full": full, "unfull": unfull, "pinback": pinback}): return does[args[0]](groups, ours)
     if args[0] == "unpin":
         if not ours: die("not pinned")
     else:

@@ -3,6 +3,8 @@
 #   music-viz                  start the panel
 #   music-viz --theme <name>   start it with that theme, over the colors in your config
 #   music-viz --themes         list the themes
+#   music-viz --add [name]     add a terminal tab to the running panel
+#   music-viz --remove <name>  close the terminal tab called that
 #   music-viz --pin <place>    KDE Plasma, macOS: pin it to top-left, top-right, bottom-left, bottom-right or center
 #   music-viz --unpin          make it a normal window again
 #   music-viz --pop            KDE Plasma, macOS: pop the pinned panel out, or put it back
@@ -17,7 +19,8 @@ declare -A c=([width]=1008 [height]=490 [font]="FiraCode Nerd Font" [font_size]=
   [background]=#202020 [foreground]=#dddddd [main_color]=#ff5ef1 [accent_color]=#5ef1ff [dim_color]=#78788c
   [off_color]=#626271 [bar_colors]="#5ef1ff #5ea1ff #8a6bff #bd5eff #ff5ef1 #ff5e8a"
   [label_colors]="#bd5eff #5ef1ff" [hint_color]=#bd5eff [album_color]=#5ea1ff [playlist_color]=#8a6bff [theme]=default [browser]=default [hints]=on
-  [sources]="" [brand_colors]=on [start_terminal]=off [pin]=off)
+  [sources]="" [brand_colors]=on [start_terminal]=off [pin]=off
+  [opacity_pinned]=same [opacity_popped]=same [opacity_full]=same [opacity_tabs]=same [layer_pinned]=below [layer_popped]=above)
 declare -A def=(); for k in "${!c[@]}"; do def[$k]=${c[$k]}; done      # (for --themes)
 LOOK=" font font_size opacity background foreground main_color accent_color dim_color off_color bar_colors label_colors hint_color album_color playlist_color "
 hex='#[0-9A-Fa-f]{6}'
@@ -26,6 +29,8 @@ valid() {   # $1=key $2=value
     width|height) [[ $2 =~ ^[1-9][0-9]{1,4}$ ]] ;;
     font_size)    [[ $2 =~ ^[0-9]+([.][0-9]+)?$ ]] ;;
     opacity)      [[ $2 =~ ^(0([.][0-9]+)?|1([.]0+)?)$ ]] ;;
+    opacity_pinned|opacity_popped|opacity_full|opacity_tabs) [[ $2 =~ ^(same|0([.][0-9]+)?|1([.]0+)?)$ ]] ;;
+    layer_pinned|layer_popped) [[ $2 =~ ^(below|normal|above)$ ]] ;;
     font)         [[ -n $2 ]] ;;
     theme)        [[ $2 =~ ^[A-Za-z0-9_-]+$ ]] ;;
     hints|brand_colors|start_terminal) [[ $2 =~ ^(on|off)$ ]] ;;
@@ -88,8 +93,38 @@ else for k in "${!theme[@]}"; do c[$k]=${theme[$k]}; done; for k in "${!mine[@]}
 c[theme]=$name
 
 swatch() { local h; for h in "$@"; do printf '\e[48;2;%d;%d;%dm  ' "0x${h:1:2}" "0x${h:3:2}" "0x${h:5:2}"; done; printf '\e[0m'; }
+# --add, --remove: terminal tabs of the running panel, over its remote control socket (a socket of yours alone)
+panel_socket() {   # sets REPLY: the panel this runs in, else the one running
+  local s
+  for s in "${KITTY_LISTEN_ON-}" ${XDG_RUNTIME_DIR:+"$XDG_RUNTIME_DIR"/music-viz-kitty-*}; do
+    s=${s#unix:}; [[ $s == */music-viz-kitty-* && -S $s ]] || continue
+    kitten @ --to "unix:$s" ls >/dev/null 2>&1 && { REPLY=unix:$s; return; }
+  done
+  echo "music-viz: no panel running (start it with: music-viz)" >&2; return 1; }
+add_tab() {   # $1=name, "" for the next "terminal"
+  case $1 in "Needle Drop player"|"Needle Drop player "[0-9]*|"music-viz settings"|"music-viz settings "[0-9]*|"settings (unsaved)"|"settings "[0-9]*" (unsaved)") echo "music-viz: '$1' is the panel's own name for a tab" >&2; return 2 ;; esac
+  panel_socket || return
+  kitten @ --to "$REPLY" launch --type=tab --tab-title "${1:-terminal}" --cwd="$PWD" >/dev/null; }
+remove_tab() {   # $1=name: the terminal tabs called that (never the player's or the settings')
+  panel_socket || return
+  local sock=$REPLY ids id
+  ids=$(kitten @ --to "$sock" ls | python3 -Ic 'import json, sys
+name, found, names = sys.argv[1], [], []
+for window in json.load(sys.stdin):
+    for tab in window["tabs"]:
+        if any(w["title"] == "nowplaying" or w.get("user_vars", {}).get("music_viz_form") for w in tab["windows"]): continue
+        names.append(tab["title"])
+        if tab["title"] == name: found.append(tab["id"])
+if not found:
+    what = "music-viz: no terminal tab called \"%s\"" % name if name else "music-viz: --remove needs the name of a terminal tab"
+    sys.exit(what + (", one of: " + ", ".join(names) if names else " (none is open)"))
+print(*found)' "$1") || return 1
+  for id in $ids; do kitten @ --to "$sock" close-tab --match "id:$id" || return; done; }
+
 case ${1-} in
   "") ;;
+  --add)    add_tab "${*:2}"; exit ;;
+  --remove) remove_tab "${*:2}"; exit ;;
   --themes)
     while read -r n; do
       declare -A t=(); for k in "${!def[@]}"; do t[$k]=${def[$k]}; done      # what it doesn't set stays the default
@@ -105,7 +140,7 @@ case ${1-} in
   --pin)   exec python3 -I "$share/pin.py" pin "${2-}" "${c[width]}" "${c[height]}" ;;
   --unpin) exec python3 -I "$share/pin.py" unpin ;;
   --pop)   exec python3 -I "$share/pin.py" toggle ;;
-  *) sed -n '2,8s/^# *//p' "$0"; [[ $1 == -h || $1 == --help ]]; exit ;;
+  *) sed -n '2,10s/^# *//p' "$0"; [[ $1 == -h || $1 == --help ]]; exit ;;
 esac
 
 rgb() { printf '%d;%d;%d' "0x${1:1:2}" "0x${1:3:2}" "0x${1:5:2}"; }   # #rrggbb -> r;g;b
@@ -127,6 +162,9 @@ colors() {
   for v in MAIN ACCENT DIM OFF HINT ALBUM PLAYLIST LABEL VOLBAR SEEKBAR CAVA THEME; do v=MUSICVIZ_$v; printf '%s=%s\n' "$v" "${!v}"; done > "$cache/colors.tmp"
   # (these too, so that a preview from the settings shows them)
   printf 'MUSICVIZ_SOURCES=%s\nMUSICVIZ_BRAND=%s\nMUSICVIZ_HINTS=%s\n' "${c[sources]}" "${c[brand_colors]}" "${c[hints]}" >> "$cache/colors.tmp"
+  # how see-through (tabguard.py) and where among other windows (pin.py)
+  printf 'MUSICVIZ_OPACITY_PINNED=%s\nMUSICVIZ_OPACITY=%s\nMUSICVIZ_OPACITY_POPPED=%s\nMUSICVIZ_OPACITY_FULL=%s\nMUSICVIZ_OPACITY_TABS=%s\nMUSICVIZ_LAYER_PINNED=%s\nMUSICVIZ_LAYER_POPPED=%s\n' \
+    "${c[opacity_pinned]}" "${c[opacity]}" "${c[opacity_popped]}" "${c[opacity_full]}" "${c[opacity_tabs]}" "${c[layer_pinned]}" "${c[layer_popped]}" >> "$cache/colors.tmp"
   mv "$cache/colors.tmp" "$cache/colors"      # last: the scripts take it from here
 }
 colors
@@ -134,7 +172,6 @@ if [[ -n $set$preview ]]; then      # the running panel: kitty's own colors too 
   if [[ -n ${KITTY_LISTEN_ON-} ]]; then
     kitten @ --to "$KITTY_LISTEN_ON" set-colors --all background="${c[background]}" foreground="${c[foreground]}" \
       inactive_border_color="${c[background]}" tab_bar_background="${c[background]}" >/dev/null      # (else the bar keeps the old one)
-    kitten @ --to "$KITTY_LISTEN_ON" set-background-opacity --all "${c[opacity]}" >/dev/null
     [[ -z $preview ]] || kitten @ --to "$KITTY_LISTEN_ON" set-font-size --all "${c[font_size]}" >/dev/null
   fi
   exit 0
@@ -189,25 +226,29 @@ if [[ ${c[start_terminal]} == on ]]; then      # a terminal tab after the player
   { cat "$session"; printf '\nnew_tab terminal\ncd %s\nlaunch\nfocus\n' "$HOME"; } > "$cache/session-terminal.conf" && session=$cache/session-terminal.conf
 fi
 [[ $OSTYPE == darwin* ]] && os=(-o macos_quit_when_last_window_closed=yes -o "env=PATH=$PATH")
+wheel=()      # Shift+scroll: along the tab bar, when it has more tabs than fit (tabguard.py)
+for w in up:earlier left:earlier down:later right:later; do wheel+=(-o "mouse_map=shift+wheel_${w%:*} press grabbed,ungrabbed music_viz_${w#*:}"); done
+wheel+=(-o "map=ctrl+shift+m music_viz_tabs")      # the list of tabs
+wheel+=(-o "map=ctrl+shift+f11 music_viz_full")      # fullscreen, as the button
 look=(-o font_family="${c[font]}" -o font_size="${c[font_size]}"
   -o background="${c[background]}" -o foreground="${c[foreground]}" -o background_opacity="${c[opacity]}"
   -o dynamic_background_opacity=yes
   -o remember_window_size=no -o initial_window_width="${c[width]}" -o initial_window_height="${c[height]}"
   -o underline_hyperlinks=never
-  -o "mouse_map=left press ungrabbed mouse_handle_click link"
+  -o "mouse_map=left press ungrabbed combine : mouse_handle_click link : music_viz_unpick" -o "mouse_map=left press grabbed music_viz_unpick"
   -o "mouse_map=left click ungrabbed no_op"
   -o "mouse_map=left doublepress ungrabbed mouse_handle_click link"
   -o "mouse_map=left triplepress ungrabbed mouse_handle_click link"
-  -o "mouse_map=shift+left press grabbed no_op"
+  -o "mouse_map=shift+left press grabbed music_viz_shift"
   -o "mouse_map=shift+left click grabbed no_op"
   -o "mouse_map=shift+left doublepress grabbed no_op"
   -o "mouse_map=shift+left triplepress grabbed no_op"
   -o window_border_width=0 -o draw_minimal_borders=yes -o active_border_color=none
-  -o inactive_border_color="${c[background]}" -o window_padding_width=6 -o confirm_os_window_close=0
-  -o tab_bar_align=center -o tab_bar_style=separator -o 'tab_separator="    "' -o 'tab_title_template= {title.center(22).replace("(unsaved)", f"{fmt.bold}{fmt.fg._d00000}(unsaved){fmt.fg.tab}{fmt.nobold}")} '
-  -o drag_threshold=0
+  -o inactive_border_color="${c[background]}" -o window_padding_width=6 -o confirm_os_window_close=0 -o tab_switch_strategy=right "${wheel[@]}"
+  -o tab_bar_align=center -o tab_bar_style=separator -o 'tab_separator=""' -o 'tab_title_template={title.replace("(unsaved)", f"{fmt.bold}{fmt.fg._d00000}(unsaved){fmt.fg.tab}{fmt.nobold}")}'
+ 
   -o "mouse_map=shift+left press ungrabbed mouse_selection normal"
   -o "watcher=$share/tabguard.py"
   -o "map ctrl+shift+t launch --type=tab --tab-title terminal --cwd=$HOME")
 if ((${#panel[@]})); then kitten panel "${remote[@]}" "${os[@]}" "${panel[@]}" "${look[@]}" -o enabled_layouts=splits,stack "$share/mac/panel.sh"
-else kitty "${remote[@]}" "${os[@]}" --title "Needle Drop" "${look[@]}" --session "$session"; fi
+else kitty "${remote[@]}" "${os[@]}" --title "music-viz" "${look[@]}" --session "$session"; fi

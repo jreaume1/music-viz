@@ -9,8 +9,10 @@ run=${XDG_RUNTIME_DIR:-/tmp}/music-viz-panel
 
 if [[ ${1-} != --in-tab ]]; then
   if [[ -n ${KITTY_LISTEN_ON-} ]]; then
+    # the settings of the window the button is in (one to a window: tabguard.py)
+    [[ -n ${KITTY_WINDOW_ID-} ]] && kitten @ --to "$KITTY_LISTEN_ON" action --match "id:$KITTY_WINDOW_ID" music_viz_settings >/dev/null 2>&1 && exit 0
     # already open (the gear clicked again): back to that tab, not another one
-    kitten @ --to "$KITTY_LISTEN_ON" focus-tab --match 'title:^(music-viz\ssettings|settings\s\(unsaved\))$' >/dev/null 2>&1 && exit 0
+    kitten @ --to "$KITTY_LISTEN_ON" focus-tab --match 'title:^(music-viz\ssettings(\s\d+)?|settings(\s\d+)?\s\(unsaved\))$' >/dev/null 2>&1 && exit 0
     kitten @ --to "$KITTY_LISTEN_ON" launch --type=tab --tab-title "music-viz settings" \
       "$D/settings.sh" --in-tab >/dev/null 2>&1 && exit 0
   fi

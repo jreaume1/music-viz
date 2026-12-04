@@ -6,6 +6,7 @@ A pinned panel is a kitty panel (kitten panel) on the desktop, below other windo
   pin.py panel <width> <height>         for music-viz: the kitten panel options to start with (none: not pinned)
   pin.py toggle                         pops a pinned panel out, or puts it back: popped out, it's an ordinary window
                                         in the middle, to move, resize or make fullscreen (popout.py)
+  pin.py full                           pops it out straight into fullscreen
   pin.py under | over                   (nothing: other windows can always go over the popped-out panel)
   pin.py home                           puts it back if it's popped out
   pin.py refocus                        gives the focus back to the app that had it before the panel started
@@ -81,11 +82,11 @@ def home(s):
     popout("home", *(f"{k}={v}" for k, v in keys.items()))
     mark(False)              # (also when the panel is gone)
 
-def toggle(s):
+def toggle(s, *then):
     if os.path.exists(POPPED): return home(s)
     sc, w, h = screen(), s["w"], s["h"]
     x = sc["x"] + (sc["w"] - w) // 2; y = sc["y"] + TITLEBAR + max(0, (sc["h"] - h - TITLEBAR) // 2)
-    if popout("out", int(x), int(y), w, h): mark(True)
+    if popout("out", int(x), int(y), w, h, *then): mark(True)
 
 
 def refocus(s):
@@ -127,6 +128,7 @@ def main(args):
     s = state()
     if not s or not place(): return                   # not running pinned: nothing to pop out
     if cmd == "toggle": toggle(s)
+    elif cmd == "full": toggle(s, "full")      # popped out and straight to fullscreen (tabguard.py's button)
     elif cmd == "home": home(s)
     elif cmd == "refocus": refocus(s)
 
