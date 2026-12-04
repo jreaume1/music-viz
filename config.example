@@ -16,6 +16,42 @@
 # and the track details don't need.
 #height = 490
 
+# Pin to: Holds the panel at that place on your screen, below your other windows, with no title bar
+# and not in the taskbar (KDE Plasma only; the panel restarts to move there). Off: an ordinary
+# window; a pin made with music-viz --pin stays.
+#pin = off
+
+# Open terminal on startup: On: the panel starts with a terminal tab open and shown, beside the
+# Needle Drop player's tab. Off: it starts on the Needle Drop player.
+#start_terminal = off
+
+
+# ---- Browser ----------------------------------------------------------------------------------------
+
+# Browser: The browser the panel opens: the Browser, SoundCloud and YouTube buttons under "Nothing
+# playing" start it or bring it forward. "Default browser" is whichever one your system uses for
+# links. Links for a song that's playing always open in the browser that plays it.
+#browser = default
+
+# Setup hints: A line under the track that suggests the music-viz browser script while YouTube or
+# SoundCloud plays without it, or the Spicetify extension while Spotify plays without it. Clicking
+# it opens a page that explains what they add. It goes away by itself once they're set up.
+#hints = on
+
+
+# ---- Sources ----------------------------------------------------------------------------------------
+
+# Source buttons: The buttons under "Nothing playing", in order. In the settings screen, Enter or a
+# click opens a list to add, remove and reorder them; in the file, names separated by spaces. Web
+# players you can add: spotify-web, apple-music, tidal, amazon-music, pandora, iheartradio. Your own
+# go in ~/.config/music-viz/sources.
+#sources = spotify soundcloud youtube elisa browser
+
+# Brand colors: Each source's button and the source under the track in its own color: green for
+# Spotify, orange for SoundCloud, red for YouTube. Off: in the theme's accent color, like the other
+# buttons.
+#brand_colors = on
+
 
 # ---- Look -------------------------------------------------------------------------------------------
 
@@ -35,34 +71,6 @@ theme = default
 # Background opacity: How see-through the panel's background is, from 0 (fully see-through: only the
 # text and pictures show) to 1 (solid).
 #opacity = 0.6
-
-
-# ---- Browser ----------------------------------------------------------------------------------------
-
-# Browser: The browser the panel opens: the Browser, SoundCloud and YouTube buttons under "Nothing
-# playing" start it or bring it forward. "Default browser" is whichever one your system uses for
-# links. Links for a song that's playing always open in the browser that plays it.
-#browser = default
-
-# Setup hints: A line under the track that suggests the music-viz browser script while YouTube or
-# SoundCloud plays without it, or the Spicetify extension while Spotify plays without it. Clicking
-# it opens a page that explains what they add. It goes away by itself once they're set up.
-#hints = on
-
-
-# ---- Sources ----------------------------------------------------------------------------------------
-
-# Source buttons: The buttons under "Nothing playing", in order, separated by spaces (on a Mac,
-# music is the Music app). Apps that aren't installed are left out. Web players you can add:
-# spotify-web, apple-music, tidal, amazon-music, pandora, iheartradio. Your own go in
-# ~/.config/music-viz/sources, as <name>.source files: copy one of /usr/share/music-viz/sources to
-# start from.
-#sources = spotify soundcloud youtube elisa browser
-
-# Brand colors: Each source's button and the source under the track in its own color: green for
-# Spotify, orange for SoundCloud, red for YouTube. Off: in the theme's accent color, like the other
-# buttons.
-#brand_colors = on
 
 
 # ---- Colors -----------------------------------------------------------------------------------------

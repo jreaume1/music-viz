@@ -12,6 +12,7 @@ exec 2>>"${XDG_CACHE_HOME:-$HOME/.cache}/music-viz/click.log"; echo "$(date +%T)
 #   musicviz://theme/<name>                  switch the running panel to that theme, and keep it (visualizer.py)
 #   musicviz://reveal/<player>?path=<file or dir/>
 #   musicviz://settings/panel                edit the config (settings.sh)
+#   musicviz://term/new                      a terminal (your shell) in a new tab of the panel's window
 #   musicviz://help/<player>[?page=spotify]  the page about the browser script, in the browser that plays (the panel's
 #                                            hint), or about the Spotify extension
 #   musicviz://scnav/<player>?cmd=track|artist&url=<fallback>&hint=<title>
@@ -84,12 +85,44 @@ case $action in
     exec "$0" "musicviz://focus/$player?hint=$(param hint)" ;;
   view)
     [[ -n ${KITTY_LISTEN_ON-} ]] || exit
-    case $player in player) title=nowplaying ;; visualizer) title=cava ;; *) exit ;; esac      # (see session.conf)
+    case $player in player | visualizer) ;; *) exit ;; esac      # (the panes' titles: see session.conf)
     k() { kitten @ --to "$KITTY_LISTEN_ON" "$@" >/dev/null; }
     exec 8>"$run/view.lock"; flock 8      # quick clicks: one toggle after the other, never both from the same state
-    if [[ $(cat "$run/view" 2>/dev/null) == "$player" ]]; then rm -f "$run/view"; k goto-layout splits
-    else printf '%s' "$player" > "$run/view"; k focus-window --match "title:^$title\$"; k goto-layout stack; fi
-    pid=$(cat "$run/pid" 2>/dev/null); [[ $pid =~ ^[0-9]+$ ]] && kill -USR1 "$pid" 2>/dev/null ;;      # the icons, at once
+    pid=$(cat "$run/pid" 2>/dev/null); [[ $pid =~ ^[0-9]+$ ]] || pid=""
+    poke() { [[ -n $pid ]] && kill -USR1 "$pid" 2>/dev/null; }
+    lines() {   # the rows of the panes: "<nowplaying> <cava>"
+      kitten @ --to "$KITTY_LISTEN_ON" ls 2>/dev/null | python3 -Ic '
+import json, sys
+for o in json.load(sys.stdin):
+    for t in o["tabs"]:
+        rows = {w["title"]: w["lines"] for w in t["windows"]}
+        if "nowplaying" in rows and "cava" in rows: print(rows["nowplaying"], rows["cava"])'; }
+    was=$(cat "$run/view" 2>/dev/null); now=$player; [[ $was == "$player" ]] && now=""      # "": both
+    [[ -z $was ]] && lines > "$run/split"      # their heights while both show
+    top="" bottom=""; [[ -f $run/split ]] && read -r top bottom < "$run/split"
+    # A pane that changes size would show its old drawing out of place until it has made the new one (kitty keeps it at
+    # the top, and moves its pictures). So each one that's about to be seen gets the new one ready first, for the height
+    # it's going to have (nowplaying.sh into a file, which it prints as it gets that size; visualizer.py keeps cava's output)
+    rm -f "$run"/ahead* "$run/frame"; wait_for=()
+    if [[ -n $top ]]; then
+      full=$((top + bottom + 1)); [[ -f $run/full ]] && read -r full < "$run/full"
+      if [[ $now != visualizer ]]; then
+        h=$top; [[ -n $now ]] && h=$full; printf '%s %s\n' "$h" "$now" > "$run/ahead"; wait_for+=("$run/ahead-done"); poke; fi
+      if [[ $now != player && -e $run/cava-on ]]; then
+        h=$bottom; [[ -n $now ]] && h=$full; printf '%s %s\n' "$h" "$now" > "$run/ahead-cava"; wait_for+=("$run/ahead-cava-done"); fi
+    fi
+    for ((n = 0; n < 50; n++)); do      # half a second at most
+      ready=1; for f in "${wait_for[@]}"; do [[ -e $f ]] || ready=""; done; [[ -n $ready ]] && break; sleep 0.01; done
+    if [[ -z $now ]]; then rm -f "$run/view"; k goto-layout splits
+    else
+      title=nowplaying; [[ $now == visualizer ]] && title=cava
+      printf '%s' "$now" > "$run/view"; k focus-window --match "title:^$title\$"; k goto-layout stack
+    fi
+    if [[ -n $was && -n $now ]]; then      # from one alone to the other: its size stays, so it's printed from here
+      tty=$(cat "$run/tty" 2>/dev/null); [[ -s $run/frame && -c $tty ]] && cat "$run/frame" > "$tty"; fi
+    rm -f "$run/ahead" "$run/ahead-done"      # (visualizer.py removes its own)
+    poke      # the icons, at once
+    if [[ -n $now ]]; then read -r h _ <<<"$(lines)"; [[ $h =~ ^[0-9]+$ ]] && printf '%s\n' "$h" > "$run/full"; fi ;;      # (a pane alone: how high)
   theme)  # the theme menu under the visualizer: music-viz writes the colors the panel's scripts watch
     [[ -n ${MUSICVIZ_LAUNCHER-} && -f $MUSICVIZ_LAUNCHER ]] || exit 1
     exec bash "$MUSICVIZ_LAUNCHER" --set-theme "$player" ;;
@@ -114,10 +147,10 @@ case $action in
           setsid -f flatpak run com.spotify.Client >/dev/null 2>&1; sleep 1; exec "$D/focus-app.sh" spotify; fi
         "$D/focus-tab.py" spotify-web && exit      # no desktop app: the web player
         exec python3 -I "$D/browser.py" open https://open.spotify.com/ ;;
-      soundcloud)   # its tab, else open the last played track's page; the panel shows its details
+      soundcloud)   # its tab, else open the last played track's page
         "$D/focus-tab.py" soundcloud && exit
         [[ $(curl -fs --max-time 0.5 "http://127.0.0.1:8974/alive?ch=sc") == 1 ]] && exec python3 -I "$D/browser.py" focus soundcloud
-        mvc=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz; touch "$mvc/sc-load"
+        mvc=${XDG_CACHE_HOME:-$HOME/.cache}/music-viz
         sc=$(sed -n 4p "$mvc/sc-last" 2>/dev/null); [[ $sc == https://soundcloud.com/* ]] || sc=https://soundcloud.com/discover
         exec python3 -I "$D/browser.py" open "$sc" ;;
       elisa)      pgrep -x elisa >/dev/null || { setsid -f elisa >/dev/null 2>&1; sleep 0.8; }
@@ -143,6 +176,9 @@ case $action in
     if [[ $path == */ && -d $path ]]; then setsid -f dolphin --new-window "$path" >/dev/null 2>&1
     elif [[ -e $path ]]; then setsid -f dolphin --new-window --select "$path" >/dev/null 2>&1; fi
     sleep 0.8; exec "$D/focus-app.sh" dolphin ;;
+  term)   # the terminal button: your shell, in a tab of its own (closed with exit, Ctrl+D, Ctrl+Shift+Q or from the menu a right click on its tab opens)
+    [[ -n ${KITTY_LISTEN_ON-} ]] || exit 1
+    kitten @ --to "$KITTY_LISTEN_ON" launch --type=tab --tab-title terminal --cwd="$HOME" >/dev/null ;;
   settings)   # the gear at the top right: the config in an editor, in a tab of the panel's window
     exec "$D/settings.sh" ;;
   help)   # the hint under the track: the page about the browser script, in the browser that plays, to install it there; Spotify: about its extension

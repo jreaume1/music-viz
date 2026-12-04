@@ -338,6 +338,9 @@ def events(wait):
         out += [(KEYS[k], 0, 0, True) for k in KEY.findall(data)]
         if data in (b"\r", b"\n"): out.append(("enter", 0, 0, True))
         if data == b" ": pause()
+        if data in (b"\t", b"\x1b[Z") and os.environ.get("KITTY_LISTEN_ON"):      # Tab, Shift+Tab: the other open tab
+            subprocess.Popen(["kitten", "@", "--to", os.environ["KITTY_LISTEN_ON"], "action", "next_tab" if data == b"\t" else "previous_tab"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if data == b"\x1b": out.append(("escape", 0, 0, True))
     return out
 
@@ -355,7 +358,7 @@ def pointer(on):
 
 def spot(x, y):
     """What can be clicked at column x, row y: a top icon's link, or "left", "right", "name" or "themes" in the bar."""
-    cols, rows = os.get_terminal_size(1); left, right, m, t, only = bar_at(cols)
+    cols, rows = os.get_terminal_size(1); left, right, m, t = bar_at(cols)
     if y == 1: return ICONS.get(x)
     if y != rows: return None
     if abs(x - left) <= 1: return "left"
@@ -373,9 +376,9 @@ def under(what, text):
 
 def bar_at(cols):
     """Columns of the bar's left arrow, right arrow and the name between them (its first; clicking it opens the
-    menu), of the themes button, and of the one for only this (the panel's top icon hides it)."""
+    menu), and of the themes button."""
     a = max(1, (cols - NAME - 6) // 2 + 1)
-    return a, a + NAME + 5, a + 3, a + NAME + 9, a + NAME + 13
+    return a, a + NAME + 5, a + 3, a + NAME + 9
 
 def state(name):
     """The first line of a file nowplaying.sh or musicviz-url.sh keeps."""
@@ -406,6 +409,16 @@ def icons():
     return "".join(out) + "\x1b[0m"
 
 icons_seen = [None]
+def state_there(name): return os.path.exists(os.path.join(RUNDIR, "music-viz-panel", name))
+
+def mark(name, on):
+    """Makes or removes one of those files (see musicviz-url.sh)."""
+    path = os.path.join(RUNDIR, "music-viz-panel", name)
+    try:
+        if on: open(path, "w").close()
+        else: os.remove(path)
+    except OSError: pass
+
 def icons_moved():
     """True when the view or the panel's top row changed since the last call: the icons are drawn again at once."""
     def at(name):
@@ -425,7 +438,7 @@ def ask(what):
 
 def bar(i):
     """The bar in the last row, for mode i."""
-    cols, rows = os.get_terminal_size(1); a, b, m, t, o = bar_at(cols); HOVER[1] = HOVER[0]
+    cols, rows = os.get_terminal_size(1); a, b, m, t = bar_at(cols); HOVER[1] = HOVER[0]
     more = f"\x1b[{rows};{t}H{MAIN}" + under("themes", "\uf1fc ") if os.environ.get("MUSICVIZ_LAUNCHER") and t < cols else ""
     name = MODES[i][0]; pad = (NAME - len(name)) // 2      # (each icon with the space after it: kitty draws it that wide)
     return (f"\x1b[{rows};1H\x1b[0m\x1b[K{DIM}\x1b[{rows};{a}H" + under("left", "\uf053") + f"  {MAIN}"
@@ -446,14 +459,13 @@ def chosen(wait):
         if b == "right": return 1            # (not scrolling: a trackpad does that too easily)
         if b == "left": return -1
         if b not in (0, 2): continue
-        cols, rows = os.get_terminal_size(1); left, right, m, t, only = bar_at(cols)
+        cols, rows = os.get_terminal_size(1); left, right, m, t = bar_at(cols)
         if y == 1 and b == 0 and x in ICONS: ask(ICONS[x]); continue      # the panel's top icons, in this view
         if y < rows or b != 0: continue      # (clicking the visualizer itself does nothing)
         if abs(x - left) <= 1: return -1
         if abs(x - right) <= 1: return 1
         if m <= x < m + NAME: return "menu"           # the name: the menu
         if os.environ.get("MUSICVIZ_LAUNCHER") and t < cols and abs(x - t) <= 1: return "themes"
-        if os.environ.get("KITTY_LISTEN_ON") and only < cols and abs(x - only) <= 1: view("visualizer")
     return 0
 
 def regroup(i, key):
@@ -585,8 +597,10 @@ def cava(i):
         except OSError: return 1
         finally: os.close(b)
         drawn, want, since = 0.0, None, 0.0
+        mark("cava-on", True)
+        ahead, aim, held, began, seen = None, "", bytearray(), 0.0, 0.0      # the size and view it's about to have; cava's drawing for them
         while True:
-            got = select.select([a] + INPUTS, [], [], 0.05 if want else 0.5)[0]
+            got = select.select([a] + INPUTS, [], [], 0.005 if ahead else 0.05 if want else 0.2 if state("view") else 0.5)[0]
             if any(k in got for k in INPUTS):
                 step = chosen(0)
                 if step: return step
@@ -594,6 +608,35 @@ def cava(i):
             # on when both are shown again; and it takes one only once things settle (back to both views, the view and
             # then the layout change, one after the other: not two)
             new = os.get_terminal_size(1); v = state("view"); top = int(v == "visualizer")
+            if not state_there("cava-on"): mark("cava-on", True)      # (nowplaying.sh empties that folder as it starts)
+            asked = state("ahead-cava").split()
+            if not ahead and asked and asked[0].isdigit() and not state_there("ahead-cava-done"):
+                # the view is about to change: cava takes the new size now, out of sight, and what it draws is kept to be
+                # shown the moment the pane has it. So its bars are never where the old size had them, nor start over in view
+                ahead, aim = os.terminal_size((new.columns, int(asked[0]))), (asked + [""])[1]
+                held, began, seen, want = bytearray(), time.monotonic(), 0.0, None
+                fcntl.ioctl(a, termios.TIOCSWINSZ, struct.pack("HHHH", max(1, ahead.lines - 1 - (aim == "visualizer")), ahead.columns, 0, 0))
+                p.send_signal(signal.SIGWINCH)
+            if ahead:
+                if a in got:
+                    try: data = os.read(a, 65536)
+                    except OSError: data = b""
+                    if not data: return 0
+                    held += data
+                late = time.monotonic() - began
+                if late > 0.25: mark("ahead-cava-done", True)      # (the bars have had time to rise)
+                switched = late > 0.25 and v == aim
+                if switched and not seen: seen = time.monotonic()
+                if switched and new == ahead:
+                    t = int(aim == "visualizer")
+                    held = left + bytes(held); cut = CUT.search(held); left = held[cut.start():] if cut else b""
+                    size, ahead = (new, t), None; write("\x1b[?2026h\x1b[2J"); place(a, new, t)
+                    sys.stdout.buffer.write(lower(held[:cut.start()] if cut else held, t, new.lines - 1 - t)); sys.stdout.buffer.flush()
+                    write(over(bar(i)) + "\x1b[?2026l"); drawn = time.monotonic()
+                    mark("ahead-cava", False); mark("ahead-cava-done", False)
+                elif late > 1.5 or seen and time.monotonic() - seen > 0.2:      # not the size that was expected: as any resize
+                    ahead, size, left = None, None, b""; mark("ahead-cava", False); mark("ahead-cava-done", False)
+                continue
             if v == "player" or (new, top) == size: want = None
             elif want != (new, top): want, since = (new, top), time.monotonic()
             elif time.monotonic() - since >= SETTLE:
@@ -612,6 +655,7 @@ def cava(i):
                 if retheme(): return 0                       # again, with the new theme's colors
                 if not left: write(over(bar(i))); drawn = time.monotonic()
     finally:
+        mark("cava-on", False); mark("ahead-cava", False); mark("ahead-cava-done", False)
         if p and p.poll() is None:
             p.terminate(); end = time.monotonic() + 1
             while p.poll() is None and time.monotonic() < end:      # it may still have something to draw
@@ -627,13 +671,14 @@ def show(i, audio):
     STATE.clear(); size, draw = None, MODES[i][1]
     while True:
         t = time.monotonic(); new = os.get_terminal_size(1)
-        if new != size: size = new; STATE.clear(); write("\x1b[2J")
+        wipe = ""
+        if new != size: size = new; STATE.clear(); wipe = "\x1b[2J"      # (with the new frame, so it doesn't blink)
         cols, rows = size[0], max(1, size[1] - 1)      # the last row is the bar's
         try:
             c = Canvas(cols, rows); audio.level(); draw(c, audio)
         except Exception:
             traceback.print_exc(); sys.stderr.flush(); return None
-        out = ["\x1b[?2026h"]
+        out = ["\x1b[?2026h" + wipe]
         retheme()
         for r, line in enumerate(c.c): out.append(f"\x1b[{r + 1};1H{color(GRAD, r, rows)}" + "".join([CHARS[n] for n in line]))
         write("".join(out) + bar(i) + "\x1b[?2026l")
