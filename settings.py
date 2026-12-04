@@ -5,7 +5,7 @@ the other open tab.
   settings.py              the form. Exit code: 0 leave, 10 saved and restart
   settings.py --example    prints a config with every setting at its default, explained (config.example)
   settings.py --ensure     writes that to your config if you have none yet"""
-import json, os, re, shlex, shutil, signal, subprocess, sys, termios, textwrap, tty
+import json, os, re, select, shlex, shutil, signal, subprocess, sys, termios, textwrap, time, tty
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 CONFDIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "music-viz")
@@ -19,7 +19,12 @@ LINE = "\u2500"
 sys.path.insert(0, HERE)
 import sources                                  # (noqa: it's beside this file, which -I leaves off the path)
 import themekit
-CHECK_KEYS = " \u2191\u2193: choose  Shift+\u2191\u2193: reorder  Enter: add/remove  Esc "
+# the keys of an open list, on a bar of their own under it (KEYS_ABOVE: over it)
+LIST_KEYS = " \u2191\u2193: choose  Enter: select  Esc: close "
+THEME_KEYS = " \u2191\u2193: choose  Enter: select  Right click/Del: edit yours  Esc: close "
+ACT = "\0act:"                                    # (the choices of what to do with a theme of yours)
+CHECK_KEYS = " \u2191\u2193: choose  Shift+\u2191\u2193: reorder  Enter: add/remove  Esc: close "
+KEYS_ABOVE = False
 
 # what music-viz starts with when neither the config nor the theme says otherwise (as in music-viz)
 TOOLS = [("save", "Save as theme", "Saves the colors and the font shown here as a theme of yours, under a name you type. It's then in this list and in "
@@ -141,7 +146,7 @@ def themes():
             p = os.path.join(d, f)
             try: first = open(p, encoding="utf-8").readline()
             except OSError: continue
-            out[f[:-6]] = (first.lstrip("#").strip() if first.startswith("#") else "", read_settings(p)[0])
+            out[f[:-6]] = (themekit.tidy(first.lstrip("#")) if first.startswith("#") else "", read_settings(p)[0])
     return dict(sorted(out.items()))
 
 def browsers():
@@ -288,6 +293,10 @@ class Form:
         self.back = 1                                 # the setting Esc left for the buttons
         self.top = 0                                  # first row of the form shown
         self.edit = None                              # [text, cursor] while typing in a box
+        self.renaming = ""                            # the theme of yours whose new name is being typed
+        self.describing = ""                          # ... or whose description is
+        self.sliding = False                          # something doesn't fit, and moves: drawn again and again
+        self.since, self.moving = {}, set()           # when each moving text started; the ones in this drawing
         self.menu = None                              # [options [(value, text, swatches)], highlighted, scroll] while open
         self.message = ""                             # a problem to show instead of the explanation
         self.asking = None                            # what to do on y, while asking whether to throw changes away
@@ -356,7 +365,7 @@ class Form:
         if self.picker and self.picker.inside(x, y): hits = self.picker.hits
         else: hits = [h for h in self.hits if h[3][0] == ("answer" if self.asking else "pick" if self.menu else h[3][0])]
         on = next((what for row, a, b, what in hits if row == y and a <= x < b and what[0] != "set"), None)
-        if self.picker and self.picker.inside(x, y) and on and on[0] not in ("use", "cancel"): on = None
+        if self.picker and self.picker.inside(x, y) and on and on[0] not in themekit.BUTTONS + ("hex",): on = None
         changed, self.hover = on != self.hover, on
         return changed
     def sgr(self, name, bold=False):
@@ -365,14 +374,38 @@ class Form:
     def swatch(self, h):
         return f"\x1b[38;2;{';'.join(map(str, rgb(h)))}m██\x1b[39m" if re.fullmatch(HEX, h) else "  "
 
+    def phase(self, over, what):
+        """0..over by the clock, there and back, resting at each end: how far something too long (what) has moved
+        since it started to, from its beginning."""
+        self.sliding = True; rest = 9; self.moving.add(what)
+        p = int((time.monotonic() - self.since.setdefault(what, time.monotonic())) * 6) % (2 * (over + rest))
+        return 0 if p < rest else p - rest if p < rest + over else over if p < 2 * rest + over else over - (p - 2 * rest - over)
+
+    def slide(self, text, room, chosen):
+        """text, or when it's longer than room: if it's on the chosen row, the part of it showing now (all of it comes
+        by, as in the panel), else its start."""
+        if len(text) <= room: return text
+        if room < 4: return text[:max(0, room)]
+        if not chosen: return text[:room - 1] + "\u2026"
+        at = self.phase(len(text) - room, text)
+        return text[at:at + room]
+
+    def box(self, room):
+        """The text being typed, with its cursor: the part around it when it's longer than room. (text, its width)"""
+        t, cur = self.edit; box = t + " "
+        first = max(0, min(cur - room + 1, len(box) - room)); box, cur = box[first:first + max(4, room)], cur - first
+        M, R = self.sgr("MAIN", True), "\x1b[22;39m"
+        return f"{M}[ {R}{box[:cur]}\x1b[7m{box[cur]}\x1b[27m{box[cur + 1:]}{M} ]{R}", len(box) + 4
+
     def value_text(self, f, focused):
         """(text with colors, its width) of a setting's value."""
         k, kind, v = f[1], f[3], self.values[f[1]]
         D, A, M, R = self.sgr("DIM"), self.sgr("ACCENT"), self.sgr("MAIN", True), "\x1b[22;39m"
         if self.edit is not None and focused:
-            t, cur = self.edit
-            box = t + " "
-            return f"{M}[ {R}{box[:cur]}\x1b[7m{box[cur]}\x1b[27m{box[cur + 1:]}{M} ]{R}", len(box) + 4
+            if not self.renaming and not self.describing: return self.box(os.get_terminal_size().columns - 32 - 5)
+            count = f"  {len(self.edit[0])}/{self.limit()}"
+            text, width = self.box(os.get_terminal_size().columns - 32 - 5 - len(count))
+            return text + f"{D}{count}{R}", width + len(count)
         if kind == "toggle":
             on = v == "on"
             a = (f"{A}● On{R}", f"{D}○ Off{R}") if on else (f"{D}○ On{R}", f"{A}● Off{R}")
@@ -380,12 +413,13 @@ class Form:
         if kind in ("color", "colors6", "colors2"):
             cols = self.shown(k).split()
             sw = " ".join(self.swatch(x) for x in cols)
-            note = f"  {D}{' '.join(cols)}  (from the theme){R}" if not v else f"  {' '.join(cols)}"
-            return sw + note, len(cols) * 3 - 1 + len(note) - (len(D) + len(R) if not v else 0)
+            said = " ".join(cols) + ("" if v else "  (from the theme)")
+            said = self.slide(said, os.get_terminal_size().columns - 32 - 1 - (len(cols) * 3 - 1) - 2, focused)
+            return sw + (f"  {said}" if v else f"  {D}{said}{R}"), len(cols) * 3 - 1 + 2 + len(said)
         if kind == "sources":
             names = ", ".join(o[1][4:] for o in self.options(f) if o[1].startswith("[x]"))
             room = max(12, os.get_terminal_size().columns - 40)
-            t = f"[ {names if len(names) <= room else names[:room - 1] + chr(8230)}  \u25be ]"
+            t = f"[ {self.slide(names, room, focused)}  \u25be ]"
             return f"{A if focused else ''}{t}{R}", len(t)
         theirs = k in LOOK and not v and kind not in ("color", "colors6", "colors2")      # (a font or size not set here)
         if theirs: v = self.shown(k)
@@ -393,20 +427,23 @@ class Form:
             o = next((o for o in self.options(f) if o[0] == v), (v, v, [], ""))
             sw = "".join(self.swatch(x) for x in o[2])
             if theirs: o = (o[0], o[1], o[2], "(from the theme)")
-            extra = f"  {D}{o[3]}{R}" if o[3] else ""
-            t = f"[ {o[1]}  ▾ ]"
-            return f"{A if focused else ''}{t}{R}" + (" " + sw if sw else "") + extra, len(t) + (9 if sw else 0) + (len(o[3]) + 2 if o[3] else 0)
+            t = f"[ {o[1]}  ▾ ]"; used = len(t) + (9 if sw else 0)
+            said = self.slide(o[3], os.get_terminal_size().columns - 32 - 1 - used - 2, focused) if o[3] else ""
+            extra = f"  {D}{said}{R}" if said else ""
+            return f"{A if focused else ''}{t}{R}" + (" " + sw if sw else "") + extra, used + (len(said) + 2 if said else 0)
         note = f"  {D}(from the theme){R}" if theirs else f"  {D}(default {DEFAULTS[k]}){R}" if v != DEFAULTS[k] else ""
         t = f"[ {v} ]"
         return f"{A if focused else ''}{t}{R}{note}", len(t)
 
     def draw(self):
         cols, rows = os.get_terminal_size()
-        self.preview()
+        self.preview(); self.sliding = False
+        self.since = {k: t for k, t in self.since.items() if k in self.moving}; self.moving = set()      # (gone: from the start again)
         D, A, M, R, O = self.sgr("DIM"), self.sgr("ACCENT"), self.sgr("MAIN", True), "\x1b[22;39m", self.sgr("OFF")
         out, self.hits = ["\x1b[?25l"], []
         put = lambda y, s: out.append(f"\x1b[{y + 1};1H\x1b[2K{s}")
         hint = "Enter: choose   Tab: switch tabs   Esc: leave" if self.focus >= len(self.items) else "Enter: change   Tab: switch tabs   Esc: save, edit, reset, or cancel"
+        if self.menu or self.picker or self.asking: hint = ""      # (those say their own keys)
         put(0, f" {M}music-viz settings{R}" + " " * max(1, cols - 21 - len(hint)) + f"{D}{hint}{R}")
         form_top, form_h = 2, max(3, rows - 9)
         put(1, "")
@@ -430,8 +467,9 @@ class Form:
             if what == "tool":
                 focused = i == self.focus; mark = f"{M}›{R}" if focused else " "
                 if self.edit is not None and focused:
-                    t, cur = self.edit; box = t + " "
-                    body = f"Name: {M}[ {R}{box[:cur]}\x1b[7m{box[cur]}\x1b[27m{box[cur + 1:]}{M} ]{R}"
+                    said = "Description: " if self.describing else "Name: "
+                    count = f"  {len(self.edit[0])}/{self.limit()}"
+                    body = said + self.box(cols - VX - 5 - len(said) - len(count))[0] + f"{D}{count}{R}"
                 else: body = f"{M if focused else A}{self.under(('field', i), f'[ {TOOLS[x][1]} ]')}{R}"
                 put(form_top + r, f"  {mark} \x1b[{VX}G{body}")
                 self.hits.append((form_top + r, 0, cols, ("field", i))); continue
@@ -464,15 +502,16 @@ class Form:
         elif self.message: text = self.message
         elif self.note: text = self.note
         elif tool: text = f"{TOOLS[tool[0]][1]}: {TOOLS[tool[0]][2]}"
-        elif f: text = f"{f[2]}: {f[4]}"
+        elif f: text = f"{f[2]}: {f[4]}" + (f" Del, Backspace, or a right click on this setting: reset {'the color' if f[3].startswith('color') else 'it'} back to the default (from the theme)." if f[1] in LOOK else "")
         else: text = {"save": "Saves your settings, then asks whether to restart the panel, so that they count right away.",
                       "reset": "Puts every setting back to its default. Nothing changes until you save, and your own themes stay.",
                       "file": "Opens the settings file in a text editor, for changing it by hand. Closing the editor brings you back here.",
                       "cancel": "Goes back to the panel without saving."}[self.buttons[self.focus - len(self.items)][1]]
         wrapped = textwrap.wrap(re.sub(r"\x1b\[[0-9;]*m", "", text), cols - 6) if not self.asking else ["", "", text]      # (a question: halfway down to the buttons)
+        first = self.phase(len(wrapped) - 4, text) if len(wrapped) > 4 else 0      # (a longer one goes by, line by line)
         for n in range(4):
-            line = wrapped[n] if n < len(wrapped) else ""
-            colour = "\x1b[38;2;243;139;168m" if self.message and not self.asking else (D if not self.asking else "")
+            line = wrapped[first + n] if first + n < len(wrapped) else ""
+            colour = "\x1b[38;2;243;139;168m" if self.message and not self.asking else ("\x1b[38;2;255;255;255m" if not self.asking else "")
             put(y + 1 + n, f"{' ' * (pad if self.asking else 3)}{colour}{line}{R}")
         # the buttons
         # the buttons, centred: 3 cells between them
@@ -492,14 +531,19 @@ class Form:
             nw = max((len(o[1]) for o in opts if o[2]), default=0)      # names as wide as each other: colors in line
             w = max(1 + max(len(o[1]), nw if o[2] else 0) + (len(o[3]) + 2 if o[3] else 0) + (2 * len(o[2]) + 2 if o[2] else 0) for o in opts) + 1
             checks = FIELDS[self.items[i][1]][3] == "sources"
-            if checks: w = max(w, len(CHECK_KEYS))
+            keys = CHECK_KEYS if checks else THEME_KEYS if FIELDS[self.items[i][1]][3] == "theme" and not opts[0][0].startswith(ACT) else LIST_KEYS
+            w = max(w, len(keys) - 2)                    # (the bar: as wide as the box with its sides)
             w = min(w, cols - VX - 1)
-            h = min(len(opts), max(3, rows - 5))      # (never over the buttons, nor the blank line above them)
+            h = min(len(opts), max(3, rows - 6))      # (with its bar: never over the buttons, nor the blank line above them)
             y0 = form_top + n + 1
-            if y0 + h + 2 > rows - 2: y0 = max(1, rows - h - 4)
+            if y0 + h + 3 > rows - 2: y0 = max(1, rows - h - 5)
+            if y0 + h + 3 > y:       # over the explanation: that isn't drawn, rather than showing in pieces around the box
+                out += [f"\x1b[{r + 1};1H\x1b[2K" for r in range(y, y + 5)]
+            bar = y0 if KEYS_ABOVE else y0 + h + 2
+            if KEYS_ABOVE: y0 += 1
             sc = max(0, min(sc, len(opts) - h)); sc = min(sc, hi); sc = max(sc, hi - h + 1); self.menu[2] = sc
             x0 = VX - 1
-            out.append(f"\x1b[{y0 + 1};{x0}H{A}┌{'─' * w}┐{R}")
+            out.append(f"\x1b[{y0 + 1};{x0}H{A}┌{'─' * w}┐{R}\x1b[K")      # (\x1b[K: nothing left showing beside it)
             for r in range(h):
                 o = opts[sc + r]; sel = sc + r == hi
                 sw = "".join(self.swatch(x) for x in o[2])
@@ -507,7 +551,7 @@ class Form:
                 vis = 1 + len(name) + (2 * len(o[2]) + 2 if o[2] else 0)
                 if vis > w: body = f" {o[1]}"[:w]; vis = min(w, len(o[1]) + 1)
                 else:      # (the description cut to what's left)
-                    desc = o[3][:max(0, w - vis - 2)]
+                    desc = self.slide(o[3], max(0, w - vis - 2), sel)
                     body = f" {self.under(('pick', sc + r), name)}" + (f"  {sw}" if sw else "") + (f"  {D}{desc}{R}" if desc else "")
                     vis += len(desc) + 2 if desc else 0
                 if sel and sw:      # only the name is highlighted: reversed, the gaps around the colors turn into light boxes
@@ -515,13 +559,15 @@ class Form:
                     body = f"\x1b[7m{head} \x1b[27m" + body[len(head) + 1:]
                 elif sel: body = f"\x1b[7m{body}\x1b[27m"
                 body += " " * max(0, w - vis)
-                out.append(f"\x1b[{y0 + 2 + r};{x0}H{A}│{R}{M if sel else ''}{body}{R}{A}│{R}")
+                out.append(f"\x1b[{y0 + 2 + r};{x0}H{A}│{R}{M if sel else ''}{body}{R}{A}│{R}\x1b[K")
                 self.hits.insert(0, (y0 + 1 + r, x0, x0 + w + 1, ("pick", sc + r)))
-            keys = CHECK_KEYS[:w] if checks else ""
-            out.append(f"\x1b[{y0 + h + 2};{x0}H{A}└{keys}{'─' * (w - len(keys))}┘{R}")
+            out.append(f"\x1b[{y0 + h + 2};{x0}H{A}└{'─' * w}┘{R}\x1b[K")
+            if self.message: keys = self.message      # (the explanation's place may be under the box)
+            out.append(f"\x1b[{bar + 1};{x0}H{themekit.keys_bar(M, keys, w + 2)}\x1b[K")
         if self.picker:
+            out += [f"\x1b[{r + 1};1H\x1b[2K" for r in range(y, y + 5)]      # (no explanation, in pieces around it)
             out.append(self.picker.draw(cols, rows, A, M, D, self.under))
-        sys.stdout.write("".join(out)); sys.stdout.flush()
+        sys.stdout.write("\x1b[?2026h" + "".join(out) + "\x1b[?2026l"); sys.stdout.flush()      # (shown all at once)
 
     # --- doing
     def changed(self):
@@ -594,11 +640,16 @@ class Form:
     def colors_shown(self):
         return {k: self.shown(k) for k in themekit.KEYS}
 
+    def blink(self):
+        """The explanation's place empty for a moment, so that the same message shown again is noticed."""
+        self.note = " "; self.draw(); time.sleep(0.15)
+
     def use_tool(self, which):
         self.message = ""
         if which == "save": self.edit = ["", 0]; return
         if which == "share":
-            name = self.values["theme"]; text = themekit.text_of(name, self.colors_shown())
+            self.blink()                                  # (chosen again: the message is seen to come anew)
+            name = self.values["theme"]; text = themekit.text_of(name, self.colors_shown(), self.about(name))
             if themekit.clipboard(text) is not None: self.note = f"Copied the theme \"{name}\". Paste it wherever you're sharing it; Import theme takes it in."
             else:
                 path = os.path.join(os.path.expanduser("~"), name + ".theme")
@@ -615,18 +666,75 @@ class Form:
         sw = "".join(self.swatch(c) for k in ("background", "main_color", "accent_color", "dim_color") for c in colors.get(k, "").split())
         font = colors.get("font", "")
         if font: sw += f"  {font}" + (" (not installed!)" if self.fonts and font not in self.fonts else "")
-        self.asking = (f"{'Replace your' if mine else 'Import the'} theme \"{name}\"? {sw}\x1b[39m", lambda: self.store(name, colors))
+        self.asking = (f"{'Replace your' if mine else 'Import the'} theme \"{name}\"? {sw}\x1b[39m", lambda: self.store(name, colors, themekit.about_of((got or "").strip()))); self.answer = "y"
+
+    def own(self, name): return os.path.join(CONFDIR, "themes", name + ".theme")
+
+    def theme_actions(self, name):
+        """What to do with a theme of yours: a little list in the themes' place."""
+        if not os.path.isfile(self.own(name)): self.message = f"\"{name}\" is built in: only yours can change."; return
+        self.menu = [[(ACT + what + ":" + name, f"{text} \"{name}\"" if what != "back" else text, [], "")
+                      for what, text in (("rename", "Rename"), ("about", "Edit the description of"), ("delete", "Delete"), ("back", "Back"))], 0, 0]
+        self.message = ""
+
+    def themes_again(self, name):
+        """Back from that to the list of themes, on name."""
+        self.menu = None; self.activate()
+        self.menu[1] = next((n for n, o in enumerate(self.menu[0]) if o[0] == name), 0)
+
+    def act(self, choice):
+        what, name = choice[len(ACT):].split(":", 1)
+        if what == "back": return self.themes_again(name)
+        if what == "delete": return self.ask_delete(name)
+        if what == "about": self.menu = None; return self.describe(name)
+        self.menu = None; self.renaming = name; self.edit = [name, len(name)]; self.message = ""
+        self.note = f"Type a new name for \"{name}\" (up to {themekit.NAME_MAX} characters), then Enter. Esc leaves it."
+
+    def rename_theme(self, typed):
+        old, new = self.renaming, themekit.slug(typed)
+        if not new: self.message = "Type a name for the theme, with letters or numbers."; return
+        new = self.free(new)
+        if new != old:
+            if os.path.exists(self.own(new)): self.message = f"You already have a theme called \"{new}\"."; return
+            try:
+                with open(self.own(old), encoding="utf-8") as h: text = h.read()
+                text = re.sub(rf"(?m)^# name: .*$", f"# name: {new}", text)
+                text = text.replace(f"# {old}: a Needle Drop theme", f"# {new}: a Needle Drop theme", 1)
+                with open(self.own(new), "x", encoding="utf-8") as h: h.write(text)
+                os.remove(self.own(old))
+            except (OSError, UnicodeDecodeError): self.message = "Couldn't rename the theme."; return
+        self.edit = None; self.renaming = ""; self.message = ""; self.themes = themes()
+        if self.values["theme"] == old and old not in self.themes: self.values["theme"] = new
+        self.note = f"Renamed to \"{new}\"." + (" Save to keep it chosen." if self.changed() else "")
+
+    def ask_delete(self, name):
+        """Asks before a theme of yours is deleted: it's gone then."""
+        self.menu = None
+        self.asking = (f"Delete your theme \"{name}\" for good?", lambda: self.delete_theme(name)); self.answer = "y"
+
+    def delete_theme(self, name):
+        try: os.remove(self.own(name))
+        except OSError: self.message = "Couldn't delete the theme."; return
+        self.themes = themes(); self.note = f"Theme \"{name}\" deleted."
+        if self.values["theme"] == name and name not in self.themes:      # (a built-in one of that name shows again)
+            self.values["theme"] = "default"; self.note += " The default theme is chosen now. Save to keep that."
 
     def free(self, name):
         """name, or one that doesn't hide a built-in theme."""
         return name + "-custom" if os.path.isfile(os.path.join(SHARE, "themes", name + ".theme")) else name
 
-    def store(self, name, colors):
+    def about(self, name):
+        """The description of a theme of yours, as it was set ("": none)."""
+        try:
+            with open(self.own(name), encoding="utf-8") as h: return themekit.about_of(h.read(4000))
+        except (OSError, UnicodeDecodeError): return ""
+
+    def store(self, name, colors, about=""):
         """Writes a theme of yours and chooses it here; it counts once the settings are saved."""
         d = os.path.join(CONFDIR, "themes")
         try:
             os.makedirs(d, exist_ok=True)
-            with open(os.path.join(d, name + ".theme"), "w", encoding="utf-8") as h: h.write(themekit.text_of(name, colors))
+            with open(os.path.join(d, name + ".theme"), "w", encoding="utf-8") as h: h.write(themekit.text_of(name, colors, about))
         except OSError: self.message = "Couldn't write the theme."; return
         self.themes = themes(); self.values["theme"] = name
         for k in themekit.KEYS:                           # (the theme's, now; a font it doesn't name stays yours)
@@ -637,9 +745,28 @@ class Form:
         name = themekit.slug(typed)
         if not name: self.message = "Type a name for the theme, with letters or numbers."; return
         name = self.free(name); colors = self.colors_shown(); self.edit = None; self.message = ""
+        about = self.about(name)                          # (replaced: it keeps its description, to change or not)
+        def keep():
+            self.store(name, colors, about)
+            if not self.message: self.describe(name)
         if os.path.exists(os.path.join(CONFDIR, "themes", name + ".theme")):
-            self.asking = (f"Replace your theme \"{name}\"?", lambda: self.store(name, colors))
-        else: self.store(name, colors)
+            self.asking = (f"Replace your theme \"{name}\"?", keep)
+        else: keep()
+
+    def describe(self, name):
+        """A box for the description of a theme of yours, shown beside it in the theme list."""
+        t = self.about(name); self.describing = name; self.edit = [t, len(t)]; self.message = ""
+        self.note = f"Describe \"{name}\" in up to {themekit.ABOUT_MAX} characters, then Enter (empty: none). Esc leaves it as it is."
+
+    def set_about(self, typed):
+        name = self.describing
+        try:
+            with open(self.own(name), encoding="utf-8") as h: lines = h.read().split("\n")
+            if lines and lines[0].startswith("#") and not lines[0].startswith("# name:"): del lines[0]
+            lines.insert(0, f"# {themekit.tidy(typed, themekit.ABOUT_MAX) or name + ': a Needle Drop theme'}")
+            with open(self.own(name), "w", encoding="utf-8") as h: h.write("\n".join(lines))
+        except (OSError, UnicodeDecodeError): self.message = "Couldn't write the theme."; return
+        self.edit = None; self.describing = ""; self.themes = themes(); self.note = f"Description of \"{name}\" saved."
 
     def picked(self, what):
         p = self.picker                               # its colors count at once, so that they're seen while picking
@@ -650,10 +777,18 @@ class Form:
         elif what == "theme": self.values[p.key] = ""
 
     def start_edit(self, f):
+        self.renaming = self.describing = ""
         t = self.shown(f[1]) if f[1] in LOOK and f[3] in ("num", "font") else self.values[f[1]]
         self.edit = [t, len(t)]; self.message = ""
 
+    def limit(self):
+        """The most characters the box being typed in takes."""
+        if self.describing: return themekit.ABOUT_MAX
+        return themekit.NAME_MAX if self.renaming or self.tool() else 120
+
     def finish_edit(self):
+        if self.describing: return self.set_about(self.edit[0])
+        if self.renaming: return self.rename_theme(self.edit[0])
         if self.tool(): return self.save_as(self.edit[0])
         f = self.field(); t = self.edit[0].strip()
         if f[3] in ("colors6", "colors2", "color"): t = re.sub(r"\s+", " ", t)
@@ -673,6 +808,7 @@ class Form:
 
     def pick(self, n):
         opts = self.menu[0]; f = self.field()
+        if opts[n][0].startswith(ACT): return self.act(opts[n][0])
         if f[3] == "sources":                     # adds or removes it; the list stays open
             name = opts[n][0]; on = self.values[f[1]].split()
             if name not in on: on.append(name)
@@ -734,19 +870,23 @@ class Form:
             return None
         if self.menu:
             opts, hi, _ = self.menu
-            if k in ("up", "shift-tab"): self.menu[1] = (hi - 1) % len(opts)      # (round: from an end to the other)
+            self.message = ""
+            acting = opts[0][0].startswith(ACT)
+            if k == "delete" and self.field()[3] == "theme" and not acting: self.theme_actions(opts[hi][0])
+            elif k in ("up", "shift-tab"): self.menu[1] = (hi - 1) % len(opts)      # (round: from an end to the other)
             elif k in ("down", "tab"): self.menu[1] = (hi + 1) % len(opts)
             elif k == "pgup": self.menu[1] = max(0, hi - 8)
             elif k == "pgdn": self.menu[1] = min(len(opts) - 1, hi + 8)
             elif k == "enter": self.pick(hi)
             elif k == " " and self.field()[3] == "sources": self.pick(hi)
             elif k in ("shift-up", "shift-down") and self.field()[3] == "sources": self.shift(-1 if k == "shift-up" else 1)
+            elif k == "esc" and acting: self.themes_again(opts[0][0].split(":", 1)[1])
             elif k == "esc": self.menu = None; self.message = ""
             return None
         if self.edit is not None:
             t, cur = self.edit
             if k == "enter": self.finish_edit()
-            elif k == "esc": self.edit = None; self.message = ""
+            elif k == "esc": self.edit = None; self.renaming = self.describing = ""; self.message = self.note = ""
             elif k == "backspace" and cur: self.edit = [t[:cur - 1] + t[cur:], cur - 1]
             elif k == "delete": self.edit = [t[:cur] + t[cur + 1:], cur]
             elif k == "left": self.edit[1] = max(0, cur - 1)
@@ -754,7 +894,7 @@ class Form:
             elif k == "home": self.edit[1] = 0
             elif k == "end": self.edit[1] = len(t)
             elif k == "ctrl-u": self.edit = ["", 0]
-            elif len(k) == 1 and k.isprintable() and len(t) < 120: self.edit = [t[:cur] + k + t[cur:], cur + 1]
+            elif len(k) == 1 and k.isprintable() and len(t) < self.limit(): self.edit = [t[:cur] + k + t[cur:], cur + 1]
             return None
         if k == "up": self.step(-1, True)
         elif k == "down": self.step(1, True)
@@ -807,6 +947,10 @@ class Form:
                     self.focus = what[1]; self.values[FIELDS[self.items[what[1]][1]][1]] = ""; return None
         if self.asking:
             self.key("esc"); return None
+        if self.menu and self.field() and self.field()[3] == "theme" and not self.menu[0][0][0].startswith(ACT):
+            for row, a, b, what in self.hits:      # on a theme in the list: rename or delete it
+                if what[0] == "pick" and row == y and a <= x < b: self.menu[1] = what[1]; self.theme_actions(self.menu[0][what[1]][0]); return None
+        if self.picker: return self.picked("cancel")
         if self.menu or self.edit is not None or self.picker: return self.key("esc")
         self.release()
         return None                                   # (nothing open: it doesn't leave the settings)
@@ -815,7 +959,7 @@ class Form:
         self.hover = None                             # (what was under the mouse moves away: no underline until it moves)
         if self.picker: self.picked(self.picker.key_press("[" if d < 0 else "]"))
         elif self.menu: self.menu[1] = max(0, min(len(self.menu[0]) - 1, self.menu[1] + d))
-        else: self.step(d)
+        elif self.edit is None and not self.asking: self.step(d)      # (while typing, or asked: it stays on that setting)
 
 KEYS = {"\x1b[A": "up", "\x1b[B": "down", "\x1b[C": "right", "\x1b[D": "left", "\x1b[H": "home", "\x1b[F": "end",
         "\x1b[1~": "home", "\x1b[4~": "end", "\x1b[3~": "delete", "\x1b[5~": "pgup", "\x1b[6~": "pgdn", "\x1b[Z": "shift-tab",
@@ -874,7 +1018,9 @@ def run():
         while code is None:
             if dirty: form.draw(); form.retitle()
             dirty = False
-            try: data = os.read(fd, 4096).decode("utf-8", "replace")
+            try:
+                if form.sliding and not select.select([fd], [], [], 1 / 6)[0]: dirty = True; continue      # (what moves, on)
+                data = os.read(fd, 4096).decode("utf-8", "replace")
             except InterruptedError: continue
             for e in events(data):
                 if e[0] == "mouse" and e[1] == 35:           # moved, no button held: drawn again only if it matters

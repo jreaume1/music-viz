@@ -10,12 +10,25 @@ KEYS = (*FONT, *COUNT)
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 GW = 32                                           # columns of the picker's grid and hue bar
 
+NAME_MAX, ABOUT_MAX = 24, 80      # characters in a theme's name and description: they fit beside each other in the lists
+
 def slug(text):
     """A theme's file name for what was typed ("" if nothing of it can be used)."""
-    return re.sub(r"[^a-z0-9_]+", "-", text.strip().lower()).strip("-_")[:40]
+    return re.sub(r"[^a-z0-9_]+", "-", text.strip().lower()).strip("-_")[:NAME_MAX].strip("-_")
 
-def text_of(name, colors):
-    return "".join([f"# {name}: a Needle Drop theme\n", f"# name: {name}\n"] + [f"{k} = {colors[k]}\n" for k in KEYS if k in colors])
+def tidy(text, most=200):
+    """A description as one line that's safe to show (it may be someone else's text)."""
+    return " ".join("".join(c for c in text if c.isprintable()).split())[:most]
+
+def about_of(text):
+    """A theme file's description: its first line, a comment ("" if it has none, or only the made-up one)."""
+    first = text.split("\n", 1)[0].strip()
+    if not first.startswith("#"): return ""
+    got = tidy(first.lstrip("#"))
+    return "" if got.startswith("name:") or got.endswith(": a Needle Drop theme") else got[:ABOUT_MAX].rstrip()
+
+def text_of(name, colors, about=""):
+    return "".join([f"# {tidy(about, ABOUT_MAX) or name + ': a Needle Drop theme'}\n", f"# name: {name}\n"] + [f"{k} = {colors[k]}\n" for k in KEYS if k in colors])
 
 def parse(text):
     """(name, colors) of a shared theme. Only colors and a font that are well formed are taken: it's someone else's text."""
@@ -54,6 +67,12 @@ def to_hex(h, s, v): return "#" + "".join(f"{round(c * 255):02x}" for c in color
 
 def cell(c): return ";".join(str(int(c[i:i + 2], 16)) for i in (1, 3, 5))
 
+def keys_bar(color, text, width):
+    """The keys of what's open, on a backdrop of their own (like the tab that's shown)."""
+    return f"{color}\x1b[1;7m{text[:width].center(width)}\x1b[0m"
+
+BUTTONS = ("use", "cancel", "theme")             # "theme": the default, the theme's color
+
 class Picker:
     """Picks the colors of a setting (one, or several with a slot each): a hue bar, a grid of its shades, a hex box."""
     def __init__(self, key, title, colors):
@@ -61,41 +80,76 @@ class Picker:
         self.first, self.was = list(colors), ""    # the colors, and the setting's value, when it was opened
         self.box = (0, 0, 0, 0)                   # where it's drawn: left, top, right, bottom
         self.rows, self.hits = 8, []
-        self.on = None                            # "use" or "cancel": the button the keys are on (None: the colors)
+        self.on = None                            # the button the keys are on, one of BUTTONS (None: the colors)
+        self.cursor = None                        # where in the hex code, while it's being changed by hand
         self.held = None                          # "grid" or "hue": where the button was pressed, while it's held
         self.load()
 
     def load(self):
-        c = self.colors[self.slot]; self.typed = c
+        c = self.colors[self.slot]; self.typed = c; self.cursor = None
+        self.follow()
+
+    def follow(self):
+        """The grid and the hue bar on the color there is now."""
+        c = self.colors[self.slot]
         self.h, self.s, self.v = colorsys.rgb_to_hsv(*(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)))
 
     def mix(self):
-        self.colors[self.slot] = self.typed = to_hex(self.h, self.s, self.v)
+        self.colors[self.slot] = self.typed = to_hex(self.h, self.s, self.v); self.cursor = None
 
     def pick_slot(self, n):
         self.slot = n % len(self.colors); self.load()
 
+    def leave_hex(self):
+        """Out of the hex box: it shows the color there is (a code not finished is dropped)."""
+        self.cursor = None; self.typed = self.colors[self.slot]
+
+    def edit_hex(self, k):
+        """A key while the hex code is being changed by hand. The color follows as soon as the code is whole."""
+        t, at = self.typed, self.cursor
+        if k == "esc": return self.leave_hex()
+        if k == "enter":
+            if re.fullmatch(HEX, t): self.cursor = None; self.on = "use"
+            return None
+        if k == "left": at -= 1
+        elif k == "right": at += 1
+        elif k == "home": at = 1
+        elif k == "end": at = len(t)
+        elif k == "backspace":
+            if at > 1: t = t[:at - 1] + t[at:]; at -= 1
+        elif k == "delete": t = t[:at] + t[at + 1:]
+        elif k == "ctrl-u": t, at = "#", 1
+        elif len(k) == 1 and k in "0123456789abcdefABCDEF":
+            if len(t) < 7: t = t[:at] + k.lower() + t[at:]; at += 1
+            elif at < 7: t = t[:at] + k.lower() + t[at + 1:]; at += 1      # (a whole one: typed over)
+        self.typed, self.cursor = t, max(1, min(len(t), at))
+        if re.fullmatch(HEX, t): self.colors[self.slot] = t; self.follow()
+        return None
+
     def key_press(self, k):
-        """"use", "cancel", "theme" (the theme's color again) or None."""
-        if k == "esc": return "cancel"
+        """"use", "cancel", "theme" (the default: the theme's color again) or None."""
+        if self.cursor is not None:
+            if k in ("up", "down", "tab", "shift-tab", "pgup", "pgdn", "[", "]"):      # (on to the colors again)
+                self.leave_hex()
+                if k in ("up", "down"): return None
+            else: return self.edit_hex(k)
+        if k in ("esc", "delete", "backspace"): return "cancel"
         if self.on:
+            n = BUTTONS.index(self.on)
             if k in ("enter", " "): return self.on
-            if k in ("left", "right", "tab", "shift-tab"): self.on = "cancel" if self.on == "use" else "use"; return None
-            self.on = None                            # anything else: back to the colors
-            if k in ("up", "down"): return None
+            if k in ("left", "right", "tab", "shift-tab"):
+                self.on = BUTTONS[(n + (-1 if k in ("left", "shift-tab") else 1)) % len(BUTTONS)]; return None
+            if k == "down": return None
+            self.on = None                            # up, or anything else: back to the colors, picking again
+            if k == "up": return None
         if k == "enter": self.on = "use"; return None
-        if k == "delete": return "theme"
         if k in ("left", "right"): self.s = min(1, max(0, self.s + (1 if k == "right" else -1) / (GW - 1))); self.mix()
         elif k in ("up", "down"): self.v = min(1, max(0, self.v + (1 if k == "up" else -1) / max(1, self.rows - 1))); self.mix()
         elif k in ("pgup", "pgdn", "[", "]"): self.h = (self.h + (1 if k in ("pgdn", "]") else -1) / GW) % 1; self.mix()
         elif k in ("tab", "shift-tab"): self.pick_slot(self.slot + (1 if k == "tab" else -1))
-        elif k == "backspace": self.typed = self.typed[:-1]
-        elif k == "ctrl-u": self.typed = ""
-        elif len(k) == 1 and k in "#0123456789abcdefABCDEF":
-            t = "#" if len(self.typed) >= 7 else self.typed or "#"      # (a full one: typing starts a new one)
-            if k != "#": t += k.lower()
-            self.typed = t
-            if re.fullmatch(HEX, t): self.colors[self.slot] = t; self.load()
+        elif len(k) == 1 and k in "#0123456789abcdefABCDEF":      # typed straight away: a new code
+            self.typed, self.cursor = "#", 1
+            if k != "#": self.edit_hex(k)
         return None
 
     def inside(self, x, y):
@@ -103,10 +157,14 @@ class Picker:
         return left <= x < right and top <= y < bottom
 
     def click(self, x, y):
-        """"use", "cancel" or None; x, y from 0."""
+        """"use", "cancel", "theme" or None; x, y from 0."""
         for row, a, b, what in self.hits:
             if row != y or not a <= x < b: continue
             self.on = None
+            if what[0] == "hex":                      # into the box, where clicked
+                if self.cursor is None: self.typed = self.colors[self.slot]
+                self.cursor = max(1, min(len(self.typed), x - a - 5)); return None
+            if self.cursor is not None: self.leave_hex()
             if what[0] in ("grid", "hue"): self.held = what[0]; self.drag(x, y)
             elif what[0] == "slot": self.pick_slot((x - a) // 3)
             else: return what[0]
@@ -125,15 +183,15 @@ class Picker:
         """The box, in the middle of the screen; A, M, D: the escapes of the accent, main and dim colors."""
         R, W = "\x1b[0m", GW + 2
         many = len(self.colors) > 1
-        self.rows = max(3, min(8, rows - 8 - many)); high = self.rows + 5 + many
+        self.rows = max(3, min(8, rows - 10 - many)); high = self.rows + 7 + many      # (with two rows of keys)
         x, y = max(0, cols - W - 4), max(0, (rows - high) // 2)      # to the right: the color boxes stay in sight
         self.box = (x, y, x + W + 2, y + high)
         out, self.hits = [], []
         def line(body, width):
             nonlocal y
-            out.append(f"\x1b[{y + 1};{x + 1}H{A}│{R} {body}{R}{' ' * (W - 1 - width)}{A}│{R}"); y += 1
+            out.append(f"\x1b[{y + 1};{x + 1}H{A}│{R} {body}{R}{' ' * (W - 1 - width)}{A}│{R}\x1b[K"); y += 1
         title = f" {self.title} "[:W]
-        out.append(f"\x1b[{y + 1};{x + 1}H{A}┌{M}{title}{R}{A}{'─' * (W - len(title))}┐{R}"); y += 1
+        out.append(f"\x1b[{y + 1};{x + 1}H{A}┌{M}{title}{R}{A}{'─' * (W - len(title))}┐{R}\x1b[K"); y += 1
         if many:
             body = "".join(f"\x1b[38;2;{cell(c)}m{'[' if n == self.slot else ' '}█{']' if n == self.slot else ' '}" for n, c in enumerate(self.colors))
             self.hits.append((y, x + 2, x + 2 + 3 * len(self.colors), ("slot",))); line(body, 3 * len(self.colors))
@@ -148,11 +206,22 @@ class Picker:
         hue = int(self.h * GW) % GW
         body = "".join(f"\x1b[48;2;{cell(to_hex(c / GW, 1, 1))}m\x1b[38;2;0;0;0m{'▲' if c == hue else ' '}" for c in range(GW))
         self.hits.append((y, x + 2, x + 2 + GW, ("hue",))); line(body, GW)
-        shown = f"Hex: {self.typed}_"
-        line(f"{shown:<18}\x1b[48;2;{cell(self.colors[self.slot])}m{' ' * 10}", 28)
+        code, width = self.typed, len(self.typed)
+        if self.cursor is not None:
+            t = code + " "; code = f"{t[:self.cursor]}\x1b[7m{t[self.cursor]}\x1b[27m{t[self.cursor + 1:]}"; width = len(t)
+        self.hits.append((y, x + 2, x + 15, ("hex",)))
+        line(f"Hex: {under(('hex',), code)}{' ' * (13 - width)}\x1b[48;2;{cell(self.colors[self.slot])}m{' ' * 10}", 28)
         button = lambda act, text: (f"{M}\x1b[7m" if self.on == act else A) + under((act,), f"[ {text} ]") + R
-        body, w = f"{button('use', 'Use')}  {button('cancel', 'Cancel')}", 19
-        self.hits += [(y, x + 2, x + 9, ("use",)), (y, x + 11, x + 21, ("cancel",))]; line(body, w)
-        keys = " \u2190\u2192: choose  Enter: confirm " if self.on else (" Tab: next " if many else " ") + "[ ]: hue  Enter: done "
-        out.append(f"\x1b[{y + 1};{x + 1}H{A}└{D}{keys[:W]}{R}{A}{'─' * (W - len(keys[:W]))}┘{R}")
+        at, parts = x + 2, []
+        for act, text in (("use", "Use"), ("cancel", "Cancel"), ("theme", "Default")):
+            self.hits.append((y, at, at + len(text) + 4, (act,))); at += len(text) + 5
+            parts.append(button(act, text))
+        line(" ".join(parts), at - x - 3)
+        keys = " \u2190\u2192: choose  \u2191: back  Enter: confirm " if self.on else (" Tab: next " if many else " ") + "[ ]: hue  Enter: done "
+        out.append(f"\x1b[{y + 1};{x + 1}H{A}└{'─' * W}┘{R}\x1b[K")
+        out.append(f"\x1b[{y + 2};{x + 1}H{keys_bar(M, keys, W + 2)}\x1b[K")
+        if self.cursor is not None: keys = " \u2190\u2192: move  Enter: done  Esc: back "
+        out[-1] = f"\x1b[{y + 2};{x + 1}H{keys_bar(M, keys, W + 2)}\x1b[K"
+        more = "Type or erase the hex code" if self.cursor is not None else "Esc, Del, Bksp, right click: cancel"
+        out.append(f"\x1b[{y + 3};{x + 1}H{keys_bar(M, more, W + 2)}\x1b[K")
         return "".join(out)
